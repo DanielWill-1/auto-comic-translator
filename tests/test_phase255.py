@@ -10,81 +10,49 @@ import pytest
 
 from backend.ocr import (
     OCREngine,
-    _paddle_model_directories,
+    OCRSetupError,
     _paddlex_model_directories,
+    is_reader_available,
 )
 
 
-def install_fake_paddleocr(monkeypatch, tmp_path, *, install_model_files):
-    module_name = "fake_paddleocr_reader_module"
-    paddle_module = ModuleType(module_name)
-    paddle_module.BASE_DIR = str(tmp_path)
-    paddle_module.DEFAULT_OCR_MODEL_VERSION = "test-version"
-    paddle_module.parse_lang = lambda language: (language, "ml")
-    paddle_module.get_model_config = lambda _kind, _version, model_type, language: {
-        "url": f"https://example.invalid/{model_type}-{language}.tar"
-    }
-    downloads = []
-
-    def original_downloader(model_directory, url):
-        downloads.append((model_directory, url))
-
-    paddle_module.maybe_download = original_downloader
+def install_fake_paddleocr_version(monkeypatch, version):
+    """Install a fake ``paddleocr`` package reporting ``version``."""
     reader_options = []
 
     class FakePaddleOCR:
-        def __init__(self, *, lang, use_gpu, show_log):
-            reader_options.append((lang, use_gpu, show_log))
-            for model_directory in _paddle_model_directories(
-                paddle_module, lang
-            ):
-                paddle_module.maybe_download(
-                    model_directory, "https://example.invalid/model.tar"
-                )
+        def __init__(self, **kwargs):
+            reader_options.append(kwargs)
 
-    FakePaddleOCR.__module__ = module_name
     paddle_package = ModuleType("paddleocr")
+    if version is not None:
+        paddle_package.__version__ = version
     paddle_package.PaddleOCR = FakePaddleOCR
-    monkeypatch.setitem(sys.modules, module_name, paddle_module)
     monkeypatch.setitem(sys.modules, "paddleocr", paddle_package)
-
-    directories = _paddle_model_directories(paddle_module, "japan")
-    if install_model_files:
-        for directory in directories:
-            directory.mkdir(parents=True, exist_ok=True)
-            for filename in ("inference.pdmodel", "inference.pdiparams"):
-                (directory / filename).write_bytes(b"local model")
-    return paddle_module, original_downloader, downloads, reader_options
+    return reader_options
 
 
-def test_missing_paddle_model_fails_before_downloader_is_called(
-    monkeypatch, tmp_path
+@pytest.mark.parametrize("version", ["2.9.1", "2.10.0", "", "not-a-version", None])
+def test_unsupported_paddleocr_runtime_is_rejected_before_any_reader_is_built(
+    monkeypatch, version
 ):
-    module, original, downloads, reader_options = install_fake_paddleocr(
-        monkeypatch, tmp_path, install_model_files=False
-    )
+    """PaddleOCR 2.x is no longer supported; it must fail clearly, never download."""
+    reader_options = install_fake_paddleocr_version(monkeypatch, version)
 
-    with pytest.raises(FileNotFoundError, match="do not download models"):
+    with pytest.raises(OCRSetupError, match="PaddleOCR 3.x or newer is required"):
         OCREngine(use_gpu=False)._get_reader("ja")
 
-    assert downloads == []
     assert reader_options == []
-    assert module.maybe_download is original
 
 
-def test_local_paddle_models_load_with_configured_device_and_quiet_logs(
-    monkeypatch, tmp_path
+@pytest.mark.parametrize("version", ["2.9.1", None])
+def test_unsupported_paddleocr_runtime_reports_no_available_reader(
+    monkeypatch, version
 ):
-    module, original, downloads, reader_options = install_fake_paddleocr(
-        monkeypatch, tmp_path, install_model_files=True
-    )
-    engine = OCREngine(use_gpu=False)
+    install_fake_paddleocr_version(monkeypatch, version)
 
-    reader = engine._get_reader("ja")
-    assert reader is engine._get_reader("ja")
-    assert reader_options == [("japan", False, False)]
-    assert downloads == []
-    assert module.maybe_download is original
+    assert is_reader_available("ja") is False
+    assert OCREngine(use_gpu=False).available_auto_languages() == []
 
 
 def install_fake_paddleocr3(monkeypatch, tmp_path, *, install_model_files):

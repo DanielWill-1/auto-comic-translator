@@ -168,8 +168,9 @@ eventually show translated text. Work is split into these milestones:
    verification passed.
 6. **3.6 Translation feed** [x] — provide a scrollable original-and-translation
    view in reading order. Manual Chromium verification passed.
-7. **3.7 Reliability and polish** [ ] — improve failure handling, settings,
-   accessibility, and browser compatibility.
+7. **3.7 Reliability and polish** [~] — improve failure handling, settings,
+   accessibility, and browser compatibility. Detailed plan, including opt-in
+   per-site support for real comic sites: [`../prompt.md`](../prompt.md) Part C.
 
 Milestones 3.1 and 3.2 are implemented and manually verified. Phase 3.3 adds
 an Alt+Click development trigger, a bounded `/translate` request, and a
@@ -375,7 +376,87 @@ Phase status: **3.3 COMPLETE — MANUAL VERIFICATION PASSED** ·
 **3.4 COMPLETE — MANUAL VERIFICATION PASSED** ·
 **3.5 COMPLETE — MANUAL VERIFICATION PASSED** ·
 **3.6 COMPLETE — MANUAL VERIFICATION PASSED** (all recorded 2026-10-01).
-Phase 3.7 (reliability and polish) is planned and not started.
+Phase 3.7 (reliability and polish) was planned at this point; it is built since (see the status block).
+
+### Environment upgrade and auto-merge fixes (2026-12-02)
+
+Done before Phase 3.7, per [`../prompt.md`](../prompt.md) Parts A and B:
+
+- [x] `.venv` moved to Python 3.13.15 with PaddleOCR 3.7.0 / PaddlePaddle 3.3.1;
+  Python 3.14 is blocked because PaddlePaddle has no Windows 3.14 wheel.
+  Requirements are pinned and `pip check` is clean. Korean now works from the
+  project venv.
+- [x] The single-process integration crash is gone: 13/13 pass in one process.
+- [x] Auto mode no longer lets a wrong-language reader replace or add junk regions
+  (script-aware duplicate ranking, a 0.5 floor for foreign-script regions,
+  weighted page language, kanji-only text takes the page language). Verified on
+  26 recorded samples and on the live server; explicit mode is unchanged.
+- [x] The PaddleOCR 2.x code path is removed (A.4); an older install fails with a
+  controlled setup error.
+- [x] Speed: oneDNN does not work on PaddlePaddle 3.3.1 and extra threads do not
+  help; an opt-in `ACT_OCR_PROFILE=fast` (PP-OCRv6 small, PP-OCRv5 mobile
+  detection for Korean) is 2.3-4.6x faster end to end with some accuracy loss.
+  `accurate` remains the default.
+
+Details and evidence: [`HANDOFF.md`](HANDOFF.md).
+
+### Phase 3.7 progress (2026-12-02)
+
+Built and covered by automated tests (293 extension tests, 184 backend tests);
+**not yet verified in a browser by the owner** — the manual checklist is in
+[`../dev/test-site/README.md`](../dev/test-site/README.md), "Phase 3.7 checks".
+
+- [x] **C.1 Failure handling.** An unreachable backend pauses the queue instead of
+  failing every image; the image keeps its place and the queue polls `/health`
+  with exponential backoff (2 s doubling to 30 s) and resumes by itself. Errors
+  are categorized (offline, timeout, OCR language not installed, image
+  unreadable, backend error, unexpected response, settings) with short messages
+  that never contain backend text, request IDs or paths. A per-image badge shows
+  translating / waiting / failed (with **Retry**) / no text found, and the popup
+  shows the page's queue counts. Fixed on the way: a failed image never got its
+  feed placeholder through the content script.
+- [x] **C.2 Settings (partly).** The popup greys out languages the backend has no
+  OCR models for (from `/ready`), explains an unusable saved choice, and validates
+  corrupted stored settings (tested). Settings already applied live.
+- [x] **C.3 Real-site support (built, unverified in a browser).** The popup's
+  **This site** card enables the extension per site. It scans the open page for the
+  image servers its comic pages come from, asks the browser once for exactly those
+  origins (`optional_host_permissions`), then registers the content scripts for that
+  site only (`scripting.registerContentScripts`, persistent) and injects them into
+  the open tab. Nothing runs anywhere else: the manifest still matches only the
+  test fixture, and a test enforces it. Images on the page's own origin are read by
+  the page as before; images on another origin (a CDN) are fetched by the service
+  worker, which refuses anything outside the site's enabled origins, sends no cookies
+  and returns no URL or error text. A site can be removed (permissions no other site
+  uses are given back) and widened with **Update image servers**; registrations are
+  repaired at start-up. Known limits: hotlink-protected CDNs that require a `Referer`
+  will refuse the worker's request; images inside iframes are not handled; the
+  browser prompt cannot be tested without a browser.
+- [x] **C.4 Developer UI.** The debug card and the orange candidate outlines are
+  off by default behind **Developer options → Developer mode**.
+- [x] **C.5 Accessibility.** Feed: Escape closes it, focus moves in on open and back
+  to the toggle on close, smooth scrolling honours reduced motion, visible focus
+  rings on every added control, badge is a polite live region. Contrast of overlay,
+  badge and feed text is verified at ≥ 4.5:1 from the real CSS values.
+  Translations remain available to screen readers through the feed (the overlay
+  layer is `aria-hidden` on purpose so every region is not announced twice).
+- [~] **C.6 Cheap performance.** Done: hidden images are skipped without a request.
+  Not done: the image still travels as base64 through `runtime.sendMessage`
+  (Chrome cannot send a Blob through it); cache hits on reload already return in
+  about 40 ms on the backend.
+- [~] **C.7 Browser compatibility.** `minimum_chrome_version` is now 96 (persistent
+  registered scripts). Not done: loading it in Chrome and Edge, and the version bump
+  to 0.2.0.
+- [x] **Fast mode in the UI.** A popup switch sends `ocr_profile` per request; the
+  backend keeps both model sets side by side, caches them separately, and `/ready`
+  reports which languages each profile has so the switch and the language list reflect
+  it. See the accuracy caveat in [`PERFORMANCE.md`](PERFORMANCE.md).
+- [x] **Wrong-reader junk (leftover from the auto-merge work).** Weak letter/digit
+  fragments from the reader that does not own the page are dropped (23 survivors on
+  the 26 samples became 7, all punctuation).
+- Also fixed: the overlay layer had no `top`/`left`, so it only landed correctly in
+  flex/grid containers; found by reading the CSS, **not yet confirmed on a real
+  page**.
 
 ### Phase 3.4–3.6 manual verification record
 
@@ -401,8 +482,8 @@ Phase 3   — Chromium extension MVP                    [~]
             3.4 Lazy translation queue                 [x]
             3.5 Overlay renderer                       [x]
             3.6 Translation feed                       [x]
-            3.7 Reliability / performance / polish     [ ] planned
-Phase 4   — Advanced reading quality                  [ ] planned
+            3.7 Reliability / performance / polish     [~] in progress (C.1-C.5 built, owner browser check pending; C.7 open)
+Phase 4   — Advanced reading quality                  [~] in progress (4.1, 4.2, 4.3 built; owner browser check pending)
 Phase 5   — Productization and general release         [ ] planned
 ```
 
@@ -414,8 +495,8 @@ PHASE 4   "It reads and looks like a genuinely good comic translation experience
 PHASE 5   "Anyone can install it and use it without being a developer."
 ```
 
-Milestone detail for Phase 4 and Phase 5 follows. Everything in those two phases
-is **planned only** — no Phase 4 or Phase 5 work has started, and this document
+Milestone detail for Phase 4 and Phase 5 follows. Phase 4.1-4.3 are built (see their
+progress notes below); 4.4 onward and all of Phase 5 are **planned only**, and this document
 does not commit to any implementation that has not been chosen and benchmarked.
 
 ## Phase 4 — Advanced Reading Quality [ ]
@@ -433,7 +514,7 @@ discover image → lazy queue → OCR → translate → result → overlay → f
 
 — and improves the **quality** of that experience rather than its shape.
 
-### Milestone 4.1 — Smart Typesetting [ ]
+### Milestone 4.1 — Smart Typesetting [~]
 
 - **Solves:** the translated line is drawn into the OCR box with one fixed style,
   so longer English overflows or clips and sits unevenly inside the bubble.
@@ -447,7 +528,34 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   layout tools. 4.1 stays DOM/browser rendering and must not require inpainting.
 - **Next:** 4.2, which provides a better available area to typeset into.
 
-### Milestone 4.2 — Speech Bubble / Text Area Detection [ ]
+**4.1 progress (2026-12-02): built and tested, not yet verified in a browser.**
+
+- [x] `extension/lib/typesetting.js`: a pure layout engine. For each region it picks
+  the box, font size and line breaks. Rules, each covered by tests: the box only grows
+  and always contains the source box; growth stays inside the visible image and under
+  caps; lines are wrapped by measurement (so text cannot overflow what is drawn) and
+  words are kept whole unless nothing else fits; boxes avoid their neighbours and the
+  original boxes of regions not yet placed, growing to whichever side is free; the font
+  never exceeds a size derived from the source glyph and never drops under 11 px; text
+  that does not fit gets a relaxed second attempt (never more than 35% of the image)
+  and is truncated with an ellipsis only after that.
+- [x] Integrated into the overlay renderer (`white-space: pre` on pre-broken lines,
+  canvas measurement with the overlay's own font, 4% width safety margin). With the
+  module missing, or **Fit text to the page** switched off in the popup, the old
+  behaviour is unchanged. Switching redraws from stored results without a request.
+- [x] Measured on the 71 real grouped regions from the 26 sample pages, with an English
+  line 2.5x the source length: the old layout leaves the text taller than its box for
+  79% of regions and a word wider than its box for 31%; the engine leaves 0 overflowing,
+  grows 76% of boxes (median 1.5x area, max 15x), keeps the font at 16.8 px on average
+  (never under 11), and flags 13% as overlapping a neighbour. 10 of 71 are truncated, but
+  the sample "pages" are tight crops with little room to grow, so that figure is
+  pessimistic for full pages. The English lengths are synthetic (no model ran).
+- [ ] **Not verified in a browser:** that the canvas measurement matches what Chromium
+  draws (the 4% margin is a guess), and that the result looks right on real pages.
+- [ ] Not done from the 4.1 list: configurable overlay colours/opacity, and per-region
+  style adaptation (these need 4.2's bubble detection to be meaningful).
+
+### Milestone 4.2 — Speech Bubble / Text Area Detection [~]
 
 - **Solves:** OCR bounding boxes hug the glyphs, so the renderer has far less
   room than the bubble actually offers — and English usually needs more space
@@ -459,9 +567,46 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   is evaluated only if classical methods prove insufficient.
 - **Out of scope:** mandating a heavyweight ML detector at this stage, and
   inpainting.
-- **Next:** 4.3.
+- **Next:** 4.3 (built, below).
 
-### Milestone 4.3 — Panel Detection and Reading-Order Reconstruction [ ]
+**4.2 progress (2026-12-03): built and tested; not yet verified in a browser.**
+
+- [x] `backend/bubbles.py`: classical, colour-agnostic detection of the area around each
+  OCR box (ring colour, Lab flood fill that follows gradients, leak and open-background
+  rejection with progressively larger search windows, largest inscribed rectangle).
+  Failure is always `None`, so callers keep their previous behaviour. Switch:
+  `ACT_BUBBLE_DETECTION` (default on).
+- [x] **Bubble-aware grouping.** The old grouping merged text by vertical position alone,
+  so on manga pages text from different bubbles became one region (page `122412`: 12 lines
+  in 1 region; `122810`: 37 lines in 6). Lines that share a bubble are now grouped by
+  bubble; lines with no bubble keep the old rule. Measured on the 213 real OCR lines of the
+  26 sample pages: 71 regions became 112, regions wider than 60% of the page fell from 32
+  to 15, and 66 regions carry an area. Korean captions now group as one sentence.
+- [x] API: additive `regions[].bubble` (`{x1,y1,x2,y2}` or `null`), part of the cache
+  (pipeline version 5). The extension validates it (a malformed or non-containing one is
+  dropped, never an error) and the typesetter treats it as the available space: the box may
+  grow up to the whole area; if the text does not fit there it falls back to 4.1's rules.
+- [x] Found by looking at real output and fixed: a neighbouring column in the same bubble
+  was not recognised because its centre pixel is usually a glyph (the two columns of one
+  bubble were translated separately); a bubble much bigger than a short word was rejected
+  as "open" (now retried with larger windows); OCR boxes a pixel too tight made the ring
+  look non-uniform (the ring now starts 2 px away).
+- [x] **Translation was the real cause of the slowest pages.** Junk fragments made the model
+  babble to its 512-token limit and held its whole batch: a dense page spent 90 s translating
+  23 characters into 573. Output is now capped relative to the input and batched by length;
+  degenerate repetition is reported as a fallback. On the real model with the real slow
+  texts: 39.2 s to 11.5 s (3.4x), the four legitimate translations identical. End to end on
+  the dense sample page the translation stage went from 114 s to 9.6 s.
+- [ ] **Not verified in a browser** (how the in-bubble layout looks on real pages).
+- [ ] **Known limits, measured not hidden:** detection finds an area for about 60% of
+  regions on the manga samples; big bubbles around short text, text on artwork and bubbles
+  with broken outlines get none (the generic 4.1 layout applies). Lines with no bubble are
+  still merged by vertical position, and a region that mixes real text with noise can come
+  back as a fallback. Both belong to 4.3 (panels and reading order), not here. There is no
+  ground truth: the evidence is synthetic scenes with known answers plus looking at the
+  real pages, not an accuracy score.
+
+### Milestone 4.3 — Panel Detection and Reading-Order Reconstruction [~]
 
 - **Solves:** regions are ordered by geometry alone, which does not match how a
   page is actually read, so overlays and the feed can present text out of story
@@ -474,6 +619,29 @@ discover image → lazy queue → OCR → translate → result → overlay → f
 - **Out of scope:** defining a final algorithm. This milestone is exploratory
   until it has been measured against real pages.
 - **Next:** 4.4.
+
+**4.3 progress (2026-12-03): built and tested; not yet verified in a browser.**
+
+- [x] `backend/layout.py`: `order_boxes` (XY-cut, RTL for vertical columns), `detect_panels`
+  (recursive XY-cut over an ink mask; white gutters then black; size gates so crops are one
+  panel), `order_page`. Regions come back in reading order with `regions[].panel` and a
+  top-level `layout` (see `docs/API.md`). Cache pipeline version 7.
+- [x] Fixed: line order inside a region (left-edge sort broke centred captions and vertical
+  columns), and the proximity fallback merging lines far apart sideways (new
+  `text_group_max_gap_factor`).
+- [x] Tests: layout and layout-pipeline backend tests (synthetic pages with known panels,
+  property tests: order is a permutation, deterministic, never raises) and extension tests;
+  331 backend / 377 extension passing, 15/15 real-model integration passing.
+- [ ] **Not verified in a browser.**
+- [ ] **Known limits, measured not hidden.** Panel detection works on clean white-gutter
+  pages (122754: 5 panels, 122757: 3, 122805: 2) and **fails safe to one panel** on pages with
+  black bands or non-white gutters (122747, 122810), where ordering reduces to the XY-cut of
+  the regions. Borderless or overlapping panels are not found. `panels` can over-split a
+  large text-only crop, so treat it as a hint. Ordering inside a panel is geometric: noise on
+  artwork can be read before real dialogue. Two columns of one bubble with no detectable
+  bubble (`お湯を…` beside `ちょうど沸騰した`) are two regions, adjacent in order. The reading
+  direction is a page-level guess from the dominant language. No ground truth: evidence is
+  synthetic scenes plus looking at real pages.
 
 ### Milestone 4.4 — Chapter / Session Architecture [ ]
 
@@ -755,6 +923,18 @@ feed stable
 real Chromium verification complete
 major Phase 3 regression tests passing
 ```
+
+**Gate record (2026-12-02).** Phase 4 implementation started on the project owner's
+instruction, with the gate met as follows:
+
+- 3.7 reliability work finished: C.1-C.5 and C.3 built; version bumped to 0.2.0.
+- Overlay, lazy queue and feed stable: covered by automated tests (351 extension tests)
+  and the owner's report below.
+- Real Chromium verification: the owner reported that the extension "worked" in the
+  browser (2026-12-02). **They did not itemise which manual checks were run**, and Edge
+  was not tested, so treat this as a summary report, not a signed-off checklist.
+- Major regression tests passing: 184 backend tests, 351 extension tests, and the 15
+  real-model integration tests in one process.
 
 ### Phase 4 → Phase 5
 

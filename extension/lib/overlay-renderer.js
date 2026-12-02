@@ -89,6 +89,29 @@
   }
 
   /*
+   * Viewport-coordinate origin of the containing block an absolutely positioned
+   * layer is placed in. The layer itself must sit at that origin (CSS gives it
+   * `top: 0; left: 0`), so `viewportCoordinate - origin` is its local coordinate.
+   * Shared by every layer that is positioned over an image.
+   */
+  function computeLayerOrigin(doc, layer) {
+    const view = doc.defaultView || globalThis;
+    const scrollX = view.scrollX || 0;
+    const scrollY = view.scrollY || 0;
+    const parent = layer.offsetParent;
+    if (!parent || parent === doc.body || parent === doc.documentElement) {
+      // Absolutely positioned in the initial containing block: document
+      // coordinates are viewport coordinates plus the scroll offset.
+      return { left: -scrollX, top: -scrollY };
+    }
+    const rect = parent.getBoundingClientRect();
+    return {
+      left: rect.left + (parent.clientLeft || 0) - (parent.scrollLeft || 0),
+      top: rect.top + (parent.clientTop || 0) - (parent.scrollTop || 0),
+    };
+  }
+
+  /*
    * Map one backend region onto the drawn bitmap. Returns `null` for a region
    * that cannot be placed safely (malformed, out of range, zero-size, or fully
    * outside the visible part of the image). Coordinates are relative to the
@@ -131,6 +154,16 @@
     return { left, top, width: right - left, height: bottom - top };
   }
 
+  function intersectRects(a, b) {
+    const left = Math.max(a.left, b.left);
+    const top = Math.max(a.top, b.top);
+    const right = Math.min(a.left + a.width, b.left + b.width);
+    const bottom = Math.min(a.top + a.height, b.top + b.height);
+    return right - left >= 1 && bottom - top >= 1
+      ? { left, top, width: right - left, height: bottom - top }
+      : null;
+  }
+
   function fontSizeForRect(rect) {
     return clamp(
       Math.round(rect.height * FONT_HEIGHT_RATIO),
@@ -143,6 +176,8 @@
     document: doc = globalThis.document,
     resizeObserverFactory = globalThis.ResizeObserver,
     styleOf = (element) => globalThis.getComputedStyle(element),
+    typesetting = globalThis.ACTTypesetting,
+    smart = true,
     onEvent = () => {},
   } = {}) {
     if (!doc) {
@@ -151,26 +186,14 @@
 
     const records = new Map();
     let resizeObserver = null;
+    // Smart typesetting (Phase 4.1) needs the typesetting module; without it, or when
+    // switched off, regions keep the original behaviour: the source box, a font from
+    // its height, and the browser's own wrapping.
+    let smartTypesetting = smart !== false;
+    let textMeasure = null;
 
     function layerOrigin(layer) {
-      const view = doc.defaultView || globalThis;
-      const scrollX = view.scrollX || 0;
-      const scrollY = view.scrollY || 0;
-      const parent = layer.offsetParent;
-      if (
-        !parent ||
-        parent === doc.body ||
-        parent === doc.documentElement
-      ) {
-        // Absolutely positioned in the initial containing block: document
-        // coordinates are viewport coordinates plus the scroll offset.
-        return { left: -scrollX, top: -scrollY };
-      }
-      const rect = parent.getBoundingClientRect();
-      return {
-        left: rect.left + (parent.clientLeft || 0) - (parent.scrollLeft || 0),
-        top: rect.top + (parent.clientTop || 0) - (parent.scrollTop || 0),
-      };
+      return computeLayerOrigin(doc, layer);
     }
 
     function measure(image, record, payload) {
@@ -223,6 +246,57 @@
       return element;
     }
 
+    // A region laid out by the typesetting engine: its own box, font size, and line
+    // breaks. The lines are final (`white-space: pre`), so the browser cannot re-wrap
+    // them into something taller than the box.
+    function createFittedElement(layout) {
+      const element = doc.createElement("div");
+      element.className = "act-translation-region";
+      element.dataset.actTranslationRegion = "true";
+      element.dataset.actFit = "lines";
+      if (layout.grown) {
+        element.dataset.actGrown = "true";
+      }
+      if (layout.truncated) {
+        element.dataset.actTruncated = "true";
+      }
+      if (layout.inBubble) {
+        element.dataset.actInBubble = "true";
+      }
+      element.style.left = `${layout.rect.left}px`;
+      element.style.top = `${layout.rect.top}px`;
+      element.style.width = `${layout.rect.width}px`;
+      element.style.minHeight = `${layout.rect.height}px`;
+      element.style.fontSize = `${layout.fontSize}px`;
+      // Translated text is always inserted as text, never as markup.
+      element.textContent = layout.lines.join("\n");
+      return element;
+    }
+
+    function layoutItems(items, geometry) {
+      if (!smartTypesetting || !typesetting?.layoutRegions || items.length === 0) {
+        return null;
+      }
+      const bounds = intersectRects(geometry.drawnRect, geometry.clipRect);
+      if (!bounds) {
+        return null;
+      }
+      textMeasure ??= typesetting.createMeasurer(doc);
+      return typesetting.layoutRegions({
+        regions: items.map((item) => ({
+          text: item.region.translated_text,
+          rect: item.rect,
+          // The speech bubble / text area the backend found around this text, mapped
+          // onto the drawn image exactly like the text box (null when there is none).
+          available: item.region.bubble
+            ? mapRegionRect({ bbox: item.region.bubble }, geometry)
+            : null,
+        })),
+        bounds,
+        measure: textMeasure,
+      });
+    }
+
     function ensureRecord(image) {
       let record = records.get(image);
       if (record?.layer.isConnected) {
@@ -257,7 +331,7 @@
         return 0;
       }
       const geometry = measure(image, record, payload);
-      const elements = [];
+      const items = [];
       for (const region of payload.regions || []) {
         // A fallback region carries the untranslated original text; drawing it
         // over its own source text would not help a reader, so it is skipped.
@@ -274,8 +348,15 @@
         if (!rect) {
           continue;
         }
-        elements.push(createRegionElement(region, rect));
+        items.push({ region, rect });
       }
+
+      const layouts = layoutItems(items, geometry);
+      const elements = items.map((item, index) =>
+        layouts?.[index]
+          ? createFittedElement(layouts[index])
+          : createRegionElement(item.region, item.rect),
+      );
 
       record.layer.replaceChildren(...elements);
       record.regionCount = elements.length;
@@ -303,6 +384,21 @@
       const count = draw(image, record);
       onEvent("rendered", { image, regionCount: count });
       return count;
+    }
+
+    // Switch smart typesetting on or off and redraw what is on screen from the stored
+    // payloads; nothing is retranslated.
+    function setSmartTypesetting(value) {
+      const next = value !== false;
+      if (next === smartTypesetting) {
+        return;
+      }
+      smartTypesetting = next;
+      for (const [image, record] of records) {
+        if (image.isConnected) {
+          draw(image, record);
+        }
+      }
     }
 
     function remove(image) {
@@ -334,6 +430,8 @@
       remove,
       removeAll,
       cleanup,
+      setSmartTypesetting,
+      isSmartTypesetting: () => smartTypesetting && Boolean(typesetting?.layoutRegions),
       hasOverlay: (image) => records.has(image),
       overlayCount: () => records.size,
       regionCount: (image) => records.get(image)?.regionCount ?? 0,
@@ -346,6 +444,7 @@
     MAX_FONT_PX,
     LAYER_Z_INDEX,
     computeDrawnRect,
+    computeLayerOrigin,
     mapRegionRect,
     fontSizeForRect,
     createOverlayRenderer,

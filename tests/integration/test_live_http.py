@@ -240,21 +240,9 @@ def test_live_http_chinese_cache_miss_hit(monkeypatch, tmp_path):
     # Preserve Torch-before-Paddle import order on Windows.
     import backend.translate  # noqa: F401
 
-    from backend.ocr import (
-        _PADDLE_LANG_MAP,
-        _PADDLE_MODEL_FILES,
-        _paddle_model_directories,
-    )
-    from paddleocr import paddleocr as paddleocr_module
+    from backend.ocr import is_reader_available
 
-    paddle_language = _PADDLE_LANG_MAP["zh-Hans"]
-    model_directories = _paddle_model_directories(
-        paddleocr_module, paddle_language
-    )
-    if not all(
-        all((directory / filename).is_file() for filename in _PADDLE_MODEL_FILES)
-        for directory in model_directories
-    ):
+    if not is_reader_available("zh-Hans"):
         pytest.skip("Local simplified Chinese PaddleOCR assets are missing.")
 
     import httpx

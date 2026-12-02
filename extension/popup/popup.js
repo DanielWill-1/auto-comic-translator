@@ -1,5 +1,20 @@
 import { DISPLAY_MODES, SOURCE_LANGUAGES } from "../lib/constants.js";
-import { checkHealth } from "../lib/api.js";
+import { checkHealth, fetchReadiness } from "../lib/api.js";
+import { loadSites } from "../lib/site-registry.js";
+import {
+  hostOf,
+  imageOriginsFrom,
+  permissionOrigins,
+  siteCardState,
+  siteFor,
+} from "../lib/sites.js";
+import {
+  fastModeAvailability,
+  formatPageStatus,
+  languageAvailability,
+  languageNote,
+  languagesForMode,
+} from "../lib/popup-status.js";
 import {
   loadSettings,
   normalizeBackendUrl,
@@ -17,6 +32,20 @@ const backendForm = document.querySelector("#backend-form");
 const backendInput = document.querySelector("#backend-url");
 const backendError = document.querySelector("#backend-error");
 const saveFeedback = document.querySelector("#save-feedback");
+const debugModeInput = document.querySelector("#debug-mode");
+const fastModeInput = document.querySelector("#fast-mode");
+const smartTypesettingInput = document.querySelector("#smart-typesetting");
+const fastModeNote = document.querySelector("#fast-mode-note");
+const languageNoteElement = document.querySelector("#language-note");
+const pageStatusText = document.querySelector("#page-status-text");
+const PAGE_STATUS_REFRESH_MS = 2000;
+const siteText = document.querySelector("#site-text");
+const siteToggle = document.querySelector("#site-toggle");
+const siteUpdate = document.querySelector("#site-update");
+const siteHint = document.querySelector("#site-hint");
+const siteError = document.querySelector("#site-error");
+const siteCount = document.querySelector("#site-count");
+const siteList = document.querySelector("#site-list");
 
 function addOptions(select, options) {
   for (const { value, label } of options) {
@@ -35,6 +64,179 @@ function showConnection(state, message) {
 function showBackendError(message) {
   backendError.textContent = message;
   backendInput.setAttribute("aria-invalid", message ? "true" : "false");
+}
+
+// Disable the source languages the backend has no OCR models for, and explain a
+// saved choice that cannot be served. Unknown availability disables nothing.
+function applyLanguageAvailability(ocrLanguages) {
+  const availability = languageAvailability(ocrLanguages);
+  for (const option of sourceSelect.options) {
+    const entry = availability[option.value];
+    const baseLabel = option.dataset.baseLabel || option.textContent;
+    option.dataset.baseLabel = baseLabel;
+    const unavailable = entry?.known === true && entry.available === false;
+    option.disabled = unavailable;
+    option.textContent = unavailable ? `${baseLabel} (not installed)` : baseLabel;
+  }
+  languageNoteElement.textContent = languageNote(sourceSelect.value, availability);
+}
+
+// The last /ready answer, kept so the language list can follow the Fast mode
+// switch without asking the backend again.
+let lastReadiness = { ocrLanguages: null, ocrProfiles: null };
+
+function applyReadiness() {
+  const { available, note } = fastModeAvailability(lastReadiness.ocrProfiles);
+  fastModeNote.textContent = note;
+  // A saved "on" stays on and visible; it just cannot be switched on from here
+  // while the models are missing, and requests keep working as the backend allows.
+  fastModeInput.disabled = !available && !fastModeInput.checked;
+  applyLanguageAvailability(
+    languagesForMode(
+      lastReadiness.ocrProfiles,
+      fastModeInput.checked,
+      lastReadiness.ocrLanguages,
+    ),
+  );
+}
+
+async function refreshReadiness(baseUrl) {
+  lastReadiness = await fetchReadiness(baseUrl);
+  applyReadiness();
+}
+
+// Ask the active tab's content script what it is doing. A page without one (a
+// browser page, or a site the extension is not enabled on) simply has no answer.
+async function refreshPageStatus() {
+  let status = null;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id !== undefined) {
+      status = await chrome.tabs.sendMessage(tab.id, { type: "ACT_GET_PAGE_STATUS" });
+    }
+  } catch {
+    status = null;
+  }
+  const { text, tone } = formatPageStatus(status);
+  pageStatusText.textContent = text;
+  pageStatusText.dataset.tone = tone;
+}
+
+// --- This site (C.3) ---------------------------------------------------------------
+
+let activeTab = null;
+let enabledSites = [];
+
+function showSiteError(message) {
+  siteError.textContent = message;
+}
+
+function renderSiteList() {
+  siteCount.textContent = String(enabledSites.length);
+  const items = enabledSites.map((site) => {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = hostOf(site.origin);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "text-button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${hostOf(site.origin)}`);
+    remove.addEventListener("click", () => removeSite(site.origin));
+    item.append(name, remove);
+    return item;
+  });
+  siteList.replaceChildren(...items);
+}
+
+async function refreshSite() {
+  try {
+    enabledSites = await loadSites(chrome);
+    [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    enabledSites = [];
+    activeTab = null;
+  }
+  const state = siteCardState(activeTab?.url, enabledSites);
+  siteText.textContent = state.text;
+  const canToggle = state.kind === "enabled" || state.kind === "disabled";
+  siteToggle.hidden = !canToggle;
+  siteToggle.textContent =
+    state.kind === "enabled" ? "Disable on this site" : "Enable on this site";
+  siteUpdate.hidden = state.kind !== "enabled";
+  siteHint.hidden = state.kind !== "disabled";
+  renderSiteList();
+}
+
+// The distinct servers the open page's comic-sized images come from. The page's own
+// origin is not included: it is asked for anyway.
+async function scanImageOrigins(tab, pageOrigin) {
+  try {
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () =>
+        Array.from(document.images)
+          .filter((image) => (image.naturalWidth || image.width) >= 200 || (image.naturalHeight || image.height) >= 200)
+          .map((image) => image.currentSrc || image.src),
+    });
+    return imageOriginsFrom(injection?.result, pageOrigin);
+  } catch {
+    return [];
+  }
+}
+
+// Enable the site, or widen it to image servers the page uses now. The browser's
+// permission prompt is the only thing that grants access, and it is shown for
+// exactly the origins listed here.
+async function enableOrUpdateSite() {
+  const state = siteCardState(activeTab?.url, enabledSites);
+  if (state.kind !== "disabled" && state.kind !== "enabled") {
+    return;
+  }
+  showSiteError("");
+  siteToggle.disabled = true;
+  siteUpdate.disabled = true;
+  try {
+    const known = siteFor(state.origin, enabledSites)?.extraOrigins ?? [];
+    const found = await scanImageOrigins(activeTab, state.origin);
+    // Servers allowed earlier come first so they are never pushed out by the cap.
+    const extraOrigins = imageOriginsFrom([...known, ...found], state.origin);
+    const granted = await chrome.permissions.request({
+      origins: permissionOrigins({ origin: state.origin, extraOrigins }),
+    });
+    if (!granted) {
+      showSiteError("Permission was not granted, so nothing was changed.");
+      return;
+    }
+    const reply = await chrome.runtime.sendMessage({
+      type: "ACT_ENABLE_SITE",
+      origin: state.origin,
+      extraOrigins,
+      tabId: activeTab.id,
+    });
+    if (reply?.ok !== true) {
+      showSiteError("Could not enable this site. Try again.");
+    }
+  } catch {
+    showSiteError("Could not enable this site. Try again.");
+  } finally {
+    siteToggle.disabled = false;
+    siteUpdate.disabled = false;
+    await refreshSite();
+  }
+}
+
+async function removeSite(origin) {
+  showSiteError("");
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: "ACT_DISABLE_SITE", origin });
+    if (reply?.ok !== true) {
+      showSiteError("Could not remove this site. Try again.");
+    }
+  } catch {
+    showSiteError("Could not remove this site. Try again.");
+  }
+  await refreshSite();
 }
 
 function showSaveFeedback(message) {
@@ -91,6 +293,12 @@ async function runHealthCheck(baseUrl = backendInput.value) {
   checkButton.textContent = "Checking…";
   const result = await checkHealth(normalizedUrl);
   showConnection(result.state, result.message);
+  if (result.state === "connected") {
+    await refreshReadiness(normalizedUrl);
+  } else {
+    lastReadiness = { ocrLanguages: null, ocrProfiles: null };
+    applyReadiness();
+  }
   checkButton.disabled = false;
   checkButton.textContent = "Check";
 }
@@ -115,7 +323,13 @@ async function initialize() {
     showOverlaysInput.checked = settings.showOverlays;
     sourceSelect.value = settings.sourceLanguage;
     displaySelect.value = settings.displayMode;
+    debugModeInput.checked = settings.debugMode;
+    fastModeInput.checked = settings.fastMode;
+    smartTypesettingInput.checked = settings.smartTypesetting;
     backendInput.value = settings.backendUrl;
+    void refreshSite();
+    void refreshPageStatus();
+    setInterval(refreshPageStatus, PAGE_STATUS_REFRESH_MS);
     await runHealthCheck(settings.backendUrl);
   } catch {
     showConnection("disconnected", "Could not load extension settings.");
@@ -133,6 +347,34 @@ showOverlaysInput.addEventListener("change", () => {
 
 sourceSelect.addEventListener("change", () => {
   persistPreference("sourceLanguage", sourceSelect.value);
+  void refreshReadiness(backendInput.value);
+});
+
+siteToggle.addEventListener("click", () => {
+  const state = siteCardState(activeTab?.url, enabledSites);
+  if (state.kind === "enabled") {
+    void removeSite(state.origin);
+  } else {
+    void enableOrUpdateSite();
+  }
+});
+
+siteUpdate.addEventListener("click", () => {
+  void enableOrUpdateSite();
+});
+
+smartTypesettingInput.addEventListener("change", () => {
+  persistPreference("smartTypesetting", smartTypesettingInput.checked);
+});
+
+fastModeInput.addEventListener("change", () => {
+  persistPreference("fastMode", fastModeInput.checked);
+  // The installed languages can differ between the two model sets.
+  applyReadiness();
+});
+
+debugModeInput.addEventListener("change", () => {
+  persistPreference("debugMode", debugModeInput.checked);
 });
 
 displaySelect.addEventListener("change", () => {

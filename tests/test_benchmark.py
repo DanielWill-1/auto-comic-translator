@@ -60,6 +60,34 @@ def test_paddle_guard_restores_downloader_after_local_model_check(
     assert module.maybe_download is original
 
 
+def _paddleocr_without_download_hook(monkeypatch, installed_version):
+    module_name = "fake_paddleocr3_for_benchmark_test"
+    monkeypatch.setitem(sys.modules, module_name, SimpleNamespace())
+    monkeypatch.setattr(benchmark, "_package_version", lambda name: installed_version)
+    fake_class = type("FakePaddleOCR", (), {})
+    fake_class.__module__ = module_name
+    return fake_class
+
+
+def test_paddle_guard_accepts_paddleocr3_which_has_no_download_hook(monkeypatch):
+    """3.x has nothing to patch; the backend engine already refuses downloads."""
+    fake_class = _paddleocr_without_download_hook(monkeypatch, "3.7.0")
+
+    with benchmark._paddle_no_download_guard(fake_class):
+        pass
+
+
+@pytest.mark.parametrize("installed_version", ["2.9.1", "", None])
+def test_paddle_guard_still_refuses_an_unguardable_old_build(
+    monkeypatch, installed_version
+):
+    fake_class = _paddleocr_without_download_hook(monkeypatch, installed_version)
+
+    with pytest.raises(benchmark.BenchmarkSetupError, match="cannot be guarded"):
+        with benchmark._paddle_no_download_guard(fake_class):
+            pass
+
+
 def test_temporary_benchmark_cache_never_clears_normal_cache():
     class NormalCache:
         enabled = True

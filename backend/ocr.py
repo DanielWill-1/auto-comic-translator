@@ -1,19 +1,25 @@
 from __future__ import annotations
 
+import contextvars
 import inspect
 import logging
 import os
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-import sys
 import threading
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from numpy.typing import NDArray
 
-from backend.config import OCR_CONFIDENCE_THRESHOLD
+import backend.config as _config
+from backend.config import (
+    AUTO_FOREIGN_READER_MIN_CONFIDENCE,
+    AUTO_MINORITY_SCRIPT_MIN_CONFIDENCE,
+    OCR_CONFIDENCE_THRESHOLD,
+)
 
 logging.getLogger("ppocr").setLevel(logging.WARNING)
 logger = logging.getLogger("auto-comic-translator.ocr")
@@ -29,6 +35,12 @@ class OCRResult:
     confidence: float
     bbox: list[list[int]]
     language: str | None
+    # Phase 4.2: the available area (speech bubble / text area) around this region, in
+    # original image pixels, or None when none was found. Set by the pipeline's grouping.
+    bubble: dict[str, int] | None = None
+    # Phase 4.3: index of the page panel this region sits in (into the response's
+    # `layout.panels`), or None when no layout was analysed.
+    panel: int | None = None
 
 
 @dataclass
@@ -40,6 +52,10 @@ class OCRResponse:
     processing_time_ms: float
     ocr_engine_time_ms: float = 0.0
     model_load_time_ms: float = 0.0
+    # Phase 4.3: the page layout the regions were ordered by:
+    # {"reading_direction": "rtl" | "ltr", "panels": [{x1, y1, x2, y2}, ...]}; None when
+    # layout analysis is off or the regions were not grouped.
+    layout: dict | None = None
 
 
 _PADDLE_LANG_MAP: dict[str, str] = {
@@ -51,63 +67,74 @@ _PADDLE_LANG_MAP: dict[str, str] = {
     "auto": "ch",
 }
 _PADDLE_READER_INIT_LOCK = threading.Lock()
-_PADDLE_MODEL_FILES = ("inference.pdmodel", "inference.pdiparams")
 _PADDLEX_MODEL_FILES = ("inference.yml", "inference.pdiparams")
 _PADDLEX_MODEL_PROGRAM_FILES = ("inference.json", "inference.pdmodel")
+# (detection model, recognition model) per PaddleOCR language, per OCR profile.
+# "accurate" is the default and the original model set.
 _PADDLEOCR3_MODEL_NAMES: dict[str, tuple[str, str]] = {
     "korean": ("PP-OCRv5_server_det", "korean_PP-OCRv5_mobile_rec"),
     "japan": ("PP-OCRv6_medium_det", "PP-OCRv6_medium_rec"),
     "ch": ("PP-OCRv6_medium_det", "PP-OCRv6_medium_rec"),
     "chinese_cht": ("PP-OCRv6_medium_det", "PP-OCRv6_medium_rec"),
 }
+# Measured on the bundled samples (docs/PERFORMANCE.md): about 3.7x faster for
+# ja/zh and 4.8x for ko, with some dropped or altered characters. PP-OCRv6 tiny
+# was rejected: it reads Japanese as garbage.
+_PADDLEOCR3_FAST_MODEL_NAMES: dict[str, tuple[str, str]] = {
+    "korean": ("PP-OCRv5_mobile_det", "korean_PP-OCRv5_mobile_rec"),
+    "japan": ("PP-OCRv6_small_det", "PP-OCRv6_small_rec"),
+    "ch": ("PP-OCRv6_small_det", "PP-OCRv6_small_rec"),
+    "chinese_cht": ("PP-OCRv6_small_det", "PP-OCRv6_small_rec"),
+}
+_PADDLEOCR3_MODEL_NAMES_BY_PROFILE: dict[str, dict[str, tuple[str, str]]] = {
+    "accurate": _PADDLEOCR3_MODEL_NAMES,
+    "fast": _PADDLEOCR3_FAST_MODEL_NAMES,
+}
 
 
-def _paddle_model_directories(paddleocr_module: Any, language: str) -> list[Path]:
-    """Resolve PaddleOCR 2.x local models without initializing the reader."""
+# A request may ask for a profile other than the server's default (the popup's
+# "Fast mode"). The choice travels in a context variable so it reaches the worker
+# thread (`asyncio.to_thread` copies the context) without a new parameter on every
+# layer, and it can never leak into another request: each request has its own task.
+_profile_override: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "act_ocr_profile", default=None
+)
+
+
+def active_ocr_profile() -> str:
+    """The profile in effect for the current request (or the server default)."""
+    return _profile_override.get() or _config.OCR_PROFILE
+
+
+@contextmanager
+def use_ocr_profile(profile: str | None):
+    """Run the enclosed code (and threads it starts) under ``profile``."""
+    if profile is not None and profile not in _PADDLEOCR3_MODEL_NAMES_BY_PROFILE:
+        raise ValueError(f"Unknown OCR profile: {profile!r}")
+    token = _profile_override.set(profile)
     try:
-        model_language, detection_language = paddleocr_module.parse_lang(language)
-        model_version = paddleocr_module.DEFAULT_OCR_MODEL_VERSION
-        base_directory = Path(paddleocr_module.BASE_DIR).expanduser() / "whl"
-        model_specs = (
-            ("det", detection_language, detection_language),
-            ("rec", model_language, model_language),
-            ("cls", "ch", ""),
-        )
-        directories = []
-        for model_type, config_language, subdirectory in model_specs:
-            model_config = paddleocr_module.get_model_config(
-                "OCR", model_version, model_type, config_language
-            )
-            model_name = model_config["url"].rsplit("/", 1)[-1]
-            if not model_name.endswith(".tar"):
-                raise ValueError("PaddleOCR returned an unexpected model archive")
-            model_directory = base_directory / model_type
-            if subdirectory:
-                model_directory /= subdirectory
-            directories.append(model_directory / model_name[:-4])
-        return directories
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise RuntimeError(
-            "Cannot verify local PaddleOCR models; refusing to initialize "
-            "a reader that may download models."
-        ) from exc
+        yield
+    finally:
+        _profile_override.reset(token)
 
 
-def _require_local_paddle_model(model_directory: str | Path) -> None:
-    model_path = Path(model_directory)
-    if not all((model_path / filename).is_file() for filename in _PADDLE_MODEL_FILES):
-        raise FileNotFoundError(
-            "A required local PaddleOCR model is missing. Install the OCR "
-            "models before running inference; requests do not download models."
-        )
+def paddleocr3_model_names(
+    language: str, profile: str | None = None
+) -> tuple[str, str]:
+    """(detection, recognition) model names for a PaddleOCR language and profile."""
+    return _PADDLEOCR3_MODEL_NAMES_BY_PROFILE[profile or active_ocr_profile()][
+        language
+    ]
 
 
 def _paddlex_model_directories(
-    language: str, cache_root: Path | None = None
+    language: str,
+    cache_root: Path | None = None,
+    profile: str | None = None,
 ) -> tuple[tuple[str, Path], ...]:
     """Resolve PaddleOCR 3.x model names to PaddleX's local cache only."""
     try:
-        model_names = _PADDLEOCR3_MODEL_NAMES[language]
+        model_names = paddleocr3_model_names(language, profile)
     except KeyError as exc:
         raise RuntimeError(
             f"No local PaddleOCR 3 model mapping is configured for {language!r}."
@@ -140,12 +167,20 @@ def _require_local_paddlex_model(model_name: str, model_directory: Path) -> None
         )
 
 
+MINIMUM_PADDLEOCR_MAJOR_VERSION = 3
+
+
 def _paddleocr_major_version(paddleocr_module: Any) -> int:
+    """Installed PaddleOCR major version; 0 when it cannot be determined."""
     version = getattr(paddleocr_module, "__version__", "")
     try:
         return int(version.split(".", maxsplit=1)[0])
     except (TypeError, ValueError):
-        return 2
+        return 0
+
+
+def _paddleocr_runtime_supported(paddleocr_module: Any) -> bool:
+    return _paddleocr_major_version(paddleocr_module) >= MINIMUM_PADDLEOCR_MAJOR_VERSION
 
 
 # Script ranges used to label auto-mode regions when the recognizer that
@@ -173,6 +208,160 @@ def _script_language(text: str) -> str | None:
     return None
 
 
+# One auto-mode candidate region before it is labelled:
+# (text, confidence, polygon, script_language, reader_key)
+_AutoRow = tuple[str, float, list[list[int]], "str | None", str]
+
+
+def _script_weight(text: str) -> int:
+    """Number of visible characters, so a one-glyph misread carries little weight."""
+    return max(1, len("".join(text.split())))
+
+
+def _page_script_language(
+    rows: list[_AutoRow],
+    min_confidence: float = AUTO_MINORITY_SCRIPT_MIN_CONFIDENCE,
+) -> str | None:
+    """Dominant script language of a page, judged from its recognized rows.
+
+    Each row votes for the language of its script, weighted by confidence and
+    length. Only rows at or above ``min_confidence`` vote, so the low-confidence
+    junk a wrong-script reader emits cannot outvote real text; if nothing clears
+    the bar, every row votes rather than leaving the page unnamed. Rows without a
+    script (digits, Latin, symbols) never vote.
+    """
+
+    def tally(floor: float) -> dict[str, float]:
+        scores: dict[str, float] = {}
+        for text, confidence, _polygon, script_language, _reader in rows:
+            if script_language is None or confidence < floor:
+                continue
+            scores[script_language] = scores.get(script_language, 0.0) + (
+                confidence * _script_weight(text)
+            )
+        return scores
+
+    scores = tally(min_confidence) or tally(0.0)
+    if not scores:
+        return None
+    return max(scores, key=lambda key: (scores[key], key))
+
+
+def _script_fits_page(script_language: str | None, page_language: str | None) -> bool:
+    """Whether a region's script is plausible on a page of ``page_language``.
+
+    Han-only text names no language by itself: it is Chinese on a Chinese page and
+    kanji or hanja on a Japanese or Korean page, so it fits all three.
+    """
+    if script_language is None or page_language is None:
+        return True
+    if script_language == page_language:
+        return True
+    return script_language == "zh" and page_language in ("ja", "ko")
+
+
+def _auto_region_language(
+    script_language: str | None, page_language: str | None, reader_key: str
+) -> str:
+    """Final language label of one auto-mode region."""
+    if script_language is None:
+        # No script evidence (digits, symbols): the page decides, not the reader
+        # that happened to produce the fragment.
+        return page_language or reader_key
+    if script_language == "zh" and page_language in ("ja", "ko"):
+        # Kanji-only words on a Japanese page (hanja on a Korean one) are not Chinese.
+        return page_language
+    return script_language
+
+
+def _filter_foreign_script_rows(
+    rows: list[_AutoRow],
+    page_language: str | None,
+    min_confidence: float = AUTO_MINORITY_SCRIPT_MIN_CONFIDENCE,
+) -> list[_AutoRow]:
+    """Drop weak regions written in a script the page does not use."""
+    kept = [
+        row
+        for row in rows
+        if row[1] >= min_confidence or _script_fits_page(row[3], page_language)
+    ]
+    if len(kept) != len(rows):
+        logger.info(
+            "auto OCR: dropped %d low-confidence region(s) in a script other "
+            "than the page language %s",
+            len(rows) - len(kept),
+            page_language,
+        )
+    return kept
+
+
+def _filter_foreign_reader_rows(
+    rows: list[_AutoRow],
+    page_language: str | None,
+    min_confidence: float = AUTO_FOREIGN_READER_MIN_CONFIDENCE,
+) -> list[_AutoRow]:
+    """Drop weak letter/digit fragments from a reader that does not own the page.
+
+    Every installed reader runs on every page. The one whose models match the page's
+    language ("owner") reads it properly; the others see strokes they cannot read
+    and emit short Latin or numeric junk with no script ("KA", "k_- 4"), which the
+    script-based filters cannot catch because it has no script.
+
+    Only rows that contain a letter or digit are affected, so punctuation such as an
+    ellipsis (possibly a real silent bubble) is kept. Nothing is filtered when no
+    reader that ran owns the page language, because then there is no reader to trust.
+    """
+    if page_language is None or not rows:
+        return rows
+    page_signature = _reader_model_signature(page_language)
+    reader_keys = {row[4] for row in rows}
+    owners = {
+        key for key in reader_keys if _reader_model_signature(key) == page_signature
+    }
+    if not owners:
+        return rows
+    kept = [
+        row
+        for row in rows
+        if row[4] in owners
+        or row[3] is not None
+        or row[1] >= min_confidence
+        or not any(character.isalnum() for character in row[0])
+    ]
+    if len(kept) != len(rows):
+        logger.info(
+            "auto OCR: dropped %d weak fragment(s) from readers that do not own "
+            "the page language %s",
+            len(rows) - len(kept),
+            page_language,
+        )
+    return kept
+
+
+def _auto_duplicate_rank(
+    page_language: str | None,
+) -> Callable[["OCRResult"], tuple[int, float]]:
+    """Ranking used when two readers report the same region.
+
+    A region whose script matches the page beats one with no script, which beats
+    one in a foreign script, and confidence only breaks ties inside a tier.
+    Confidence alone let the Korean reader's ``J=`` (0.88) replace the Japanese
+    reader's correct ``こね鉢！！`` (0.76) over the same box.
+    """
+
+    def rank(result: OCRResult) -> tuple[int, float]:
+        script_language = _script_language(result.text)
+        if script_language is None:
+            tier = 1
+        elif _script_fits_page(script_language, page_language):
+            tier = 2
+        else:
+            tier = 0
+        return (tier, result.confidence)
+
+    return rank
+
+
 def _reader_model_signature(lang_key: str) -> tuple[str, ...]:
     """Identity of the local model set a language would run.
 
@@ -187,19 +376,13 @@ def _reader_model_signature(lang_key: str) -> tuple[str, ...]:
     except ImportError:
         return (lang_key,)
 
+    if not _paddleocr_runtime_supported(paddleocr):
+        return (lang_key,)
     paddle_lang = _PADDLE_LANG_MAP.get(lang_key, "ch")
     try:
-        if _paddleocr_major_version(paddleocr) >= 3:
-            return _PADDLEOCR3_MODEL_NAMES.get(paddle_lang, (paddle_lang,))
-        paddleocr_module = sys.modules.get(paddleocr.PaddleOCR.__module__)
-        if paddleocr_module is None:
-            return (lang_key,)
-        return tuple(
-            str(directory)
-            for directory in _paddle_model_directories(paddleocr_module, paddle_lang)
-        )
-    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
-        return (lang_key,)
+        return paddleocr3_model_names(paddle_lang)
+    except KeyError:
+        return (paddle_lang,)
 
 
 def is_reader_available(lang_key: str) -> bool:
@@ -216,22 +399,13 @@ def is_reader_available(lang_key: str) -> bool:
     except ImportError:
         return False
 
+    if not _paddleocr_runtime_supported(paddleocr):
+        return False
+
     paddle_lang = _PADDLE_LANG_MAP.get(lang_key, "ch")
     try:
-        if _paddleocr_major_version(paddleocr) >= 3:
-            for model_name, model_directory in _paddlex_model_directories(
-                paddle_lang
-            ):
-                _require_local_paddlex_model(model_name, model_directory)
-            return True
-
-        paddleocr_module = sys.modules.get(paddleocr.PaddleOCR.__module__)
-        if paddleocr_module is None:
-            return False
-        for model_directory in _paddle_model_directories(
-            paddleocr_module, paddle_lang
-        ):
-            _require_local_paddle_model(model_directory)
+        for model_name, model_directory in _paddlex_model_directories(paddle_lang):
+            _require_local_paddlex_model(model_name, model_directory)
         return True
     except FileNotFoundError:
         return False
@@ -266,7 +440,12 @@ def _as_list(value: Any) -> list[Any]:
 
 
 def _ocr_result_rows(result: Any) -> list[tuple[Any, Any, Any]]:
-    """Normalize PaddleOCR 2.x lines and PaddleX 3.x result objects."""
+    """Normalize PaddleX 3.x result objects and simple legacy-style line lists.
+
+    The legacy ``[[(polygon, (text, score)), ...]]`` shape is still accepted
+    because simple readers and test doubles return it; the supported runtime
+    itself is PaddleOCR 3.x.
+    """
     if result is None:
         return []
 
@@ -311,15 +490,27 @@ class OCREngine:
         self,
         languages: list[str] | None = None,
         confidence_threshold: float = OCR_CONFIDENCE_THRESHOLD,
-        use_gpu: bool = True,
+        use_gpu: bool = False,
     ) -> None:
         self.languages = languages or []
         self.confidence_threshold = confidence_threshold
         self._readers: dict[str, Any] = {}
         self._use_gpu = use_gpu
 
+    @staticmethod
+    def _reader_key(lang_key: str) -> str:
+        """Cache key of a reader under the profile in effect.
+
+        The server's default profile keeps the plain language key, so everything
+        that inspects ``_readers`` keeps working; another profile gets its own
+        readers (``"fast:ja"``) instead of replacing the default ones.
+        """
+        profile = active_ocr_profile()
+        return lang_key if profile == _config.OCR_PROFILE else f"{profile}:{lang_key}"
+
     def _get_reader(self, lang_key: str) -> Any:
-        if lang_key not in self._readers:
+        reader_key = self._reader_key(lang_key)
+        if reader_key not in self._readers:
             try:
                 import paddleocr
             except ImportError as e:
@@ -327,63 +518,41 @@ class OCREngine:
                     "PaddleOCR is required to run OCR. "
                     "Install the production dependencies from requirements.txt."
                 ) from e
+            if not _paddleocr_runtime_supported(paddleocr):
+                raise OCRSetupError(
+                    f"PaddleOCR {MINIMUM_PADDLEOCR_MAJOR_VERSION}.x or newer is "
+                    f"required; found {getattr(paddleocr, '__version__', 'unknown')}. "
+                    "Install the pinned dependencies from requirements.txt."
+                )
             PaddleOCR = paddleocr.PaddleOCR
             paddle_lang = _PADDLE_LANG_MAP.get(lang_key, "ch")
-            major_version = _paddleocr_major_version(paddleocr)
 
-            if major_version >= 3:
-                model_specs = _paddlex_model_directories(paddle_lang)
-                for model_name, model_directory in model_specs:
-                    _require_local_paddlex_model(model_name, model_directory)
+            # Every model file is checked locally before the reader is built, so
+            # constructing it can never trigger a model download.
+            model_specs = _paddlex_model_directories(paddle_lang)
+            for model_name, model_directory in model_specs:
+                _require_local_paddlex_model(model_name, model_directory)
 
-                detection_spec, recognition_spec = model_specs
-                detection_name, detection_directory = detection_spec
-                recognition_name, recognition_directory = recognition_spec
-                with _PADDLE_READER_INIT_LOCK:
-                    reader = PaddleOCR(
-                        text_detection_model_name=detection_name,
-                        text_detection_model_dir=str(detection_directory),
-                        text_recognition_model_name=recognition_name,
-                        text_recognition_model_dir=str(recognition_directory),
-                        use_doc_orientation_classify=False,
-                        use_doc_unwarping=False,
-                        use_textline_orientation=False,
-                        enable_mkldnn=False,
-                        device="gpu:0" if self._use_gpu else "cpu",
-                    )
-            else:
-                paddleocr_module = sys.modules.get(PaddleOCR.__module__)
-                if paddleocr_module is None or not callable(
-                    getattr(paddleocr_module, "maybe_download", None)
-                ):
-                    raise RuntimeError(
-                        "Cannot verify that PaddleOCR model downloads are disabled."
-                    )
-                model_directories = _paddle_model_directories(
-                    paddleocr_module, paddle_lang
+            detection_spec, recognition_spec = model_specs
+            detection_name, detection_directory = detection_spec
+            recognition_name, recognition_directory = recognition_spec
+            with _PADDLE_READER_INIT_LOCK:
+                reader = PaddleOCR(
+                    text_detection_model_name=detection_name,
+                    text_detection_model_dir=str(detection_directory),
+                    text_recognition_model_name=recognition_name,
+                    text_recognition_model_dir=str(recognition_directory),
+                    use_doc_orientation_classify=False,
+                    use_doc_unwarping=False,
+                    use_textline_orientation=False,
+                    # oneDNN is off on purpose: PaddlePaddle 3.3.1 fails on these
+                    # models with "ConvertPirAttribute2RuntimeAttribute not
+                    # support" when it is on (checked 2026-12-02).
+                    enable_mkldnn=False,
+                    device="gpu:0" if self._use_gpu else "cpu",
                 )
-                for model_directory in model_directories:
-                    _require_local_paddle_model(model_directory)
-
-                # PaddleOCR 2.x calls maybe_download during construction.
-                # Replace it under a lock to stop request-time downloads.
-                with _PADDLE_READER_INIT_LOCK:
-                    original_downloader = paddleocr_module.maybe_download
-
-                    def require_local_model(model_directory, _url):
-                        _require_local_paddle_model(model_directory)
-
-                    paddleocr_module.maybe_download = require_local_model
-                    try:
-                        reader = PaddleOCR(
-                            lang=paddle_lang,
-                            use_gpu=self._use_gpu,
-                            show_log=False,
-                        )
-                    finally:
-                        paddleocr_module.maybe_download = original_downloader
-            self._readers[lang_key] = reader
-        return self._readers[lang_key]
+            self._readers[reader_key] = reader
+        return self._readers[reader_key]
 
     @property
     def readers(self) -> dict[str, Any]:
@@ -391,6 +560,21 @@ class OCREngine:
             for lang in self.SUPPORTED_LANGS:
                 _ = self._get_reader(lang)
         return self._readers
+
+    def available_languages_by_profile(self) -> dict[str, list[str]]:
+        """Languages whose local model files are complete, for every profile.
+
+        Filesystem only: nothing is initialized and nothing is downloaded.
+        """
+        result: dict[str, list[str]] = {}
+        for profile in _PADDLEOCR3_MODEL_NAMES_BY_PROFILE:
+            with use_ocr_profile(profile):
+                result[profile] = [
+                    lang_key
+                    for lang_key in self.SUPPORTED_LANGS
+                    if is_reader_available(lang_key)
+                ]
+        return result
 
     def available_auto_languages(self) -> list[str]:
         """Auto-mode languages whose local OCR model files are installed.
@@ -418,14 +602,13 @@ class OCREngine:
         raw_results: list[OCRResult] = []
         # Auto-mode language evidence, collected before any label is assigned:
         # the script of each recognized line, and the confidence it carries.
-        pending: list[tuple[str, float, list[list[int]], str | None, str]] = []
-        script_scores: dict[str, float] = {}
+        pending: list[_AutoRow] = []
         ocr_engine_time_ms = 0.0
         model_load_time_ms = 0.0
         readers_run = 0
 
         for lang_key in lang_keys:
-            reader_was_loaded = lang_key in self._readers
+            reader_was_loaded = self._reader_key(lang_key) in self._readers
             load_start = time.perf_counter()
             try:
                 reader = self._get_reader(lang_key)
@@ -457,10 +640,6 @@ class OCREngine:
                     continue
                 points = [[int(pt[0]), int(pt[1])] for pt in bbox_points]
                 script_language = _script_language(text) if auto_mode else None
-                if script_language is not None:
-                    script_scores[script_language] = (
-                        script_scores.get(script_language, 0.0) + float(conf)
-                    )
                 pending.append((text, float(conf), points, script_language, lang_key))
 
         if auto_mode and readers_run == 0:
@@ -472,18 +651,23 @@ class OCREngine:
         # In auto mode the reader key is not a detection result: readers are
         # chosen by which local models are installed, and one PP-OCRv6 recognizer
         # serves ja/zh/zh-Hant. The script of the recognized text names the
-        # language. A line with no identifiable script (digits, Latin, symbols —
-        # typically a sound effect or a stray mark) takes the page's dominant
-        # script language, so a short misread cannot outvote the real text and
-        # flip the page's language. An explicit selection is never changed.
-        page_language = (
-            max(script_scores, key=lambda key: (script_scores[key], key))
-            if script_scores
-            else None
-        )
+        # language, and the page's dominant script decides the rest:
+        #   * a line with no identifiable script (digits, Latin, symbols --
+        #     typically a sound effect or a stray mark) takes the page language;
+        #   * kanji-only text on a Japanese or Korean page takes the page language;
+        #   * a weak region in a script the page does not use is dropped, because
+        #     every installed reader runs on every page and the wrong-script ones
+        #     emit such fragments.
+        # An explicit selection is never changed.
+        page_language = _page_script_language(pending) if auto_mode else None
+        if auto_mode:
+            pending = _filter_foreign_script_rows(pending, page_language)
+            pending = _filter_foreign_reader_rows(pending, page_language)
         for text, conf, points, script_language, lang_key in pending:
             if auto_mode:
-                detected_language = script_language or page_language or lang_key
+                detected_language = _auto_region_language(
+                    script_language, page_language, lang_key
+                )
             else:
                 detected_language = source_language
             raw_results.append(OCRResult(
@@ -493,7 +677,10 @@ class OCREngine:
                 language=detected_language,
             ))
 
-        results = self._deduplicate(raw_results)
+        results = self._deduplicate(
+            raw_results,
+            rank=_auto_duplicate_rank(page_language) if auto_mode else None,
+        )
         elapsed_ms = (time.perf_counter() - start) * 1000
 
         avg_conf = (
@@ -562,11 +749,22 @@ class OCREngine:
         return unique
 
     @staticmethod
-    def _deduplicate(results: list[OCRResult]) -> list[OCRResult]:
+    def _deduplicate(
+        results: list[OCRResult],
+        rank: Callable[[OCRResult], tuple[int, float]] | None = None,
+    ) -> list[OCRResult]:
+        """Keep one region per overlapping group (IoU > 0.5).
+
+        ``rank`` orders which overlapping region survives, best first. The
+        default is confidence alone; auto mode passes a script-aware ranking.
+        """
         if len(results) < 2:
             return results
 
-        sorted_results = sorted(results, key=lambda r: -r.confidence)
+        if rank is None:
+            sorted_results = sorted(results, key=lambda r: -r.confidence)
+        else:
+            sorted_results = sorted(results, key=rank, reverse=True)
         kept: list[OCRResult] = []
 
         for r in sorted_results:

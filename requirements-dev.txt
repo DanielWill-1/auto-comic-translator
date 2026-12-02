@@ -4,25 +4,25 @@
 # These are NOT required to run the production backend. They are used only
 # by tests, experiments, and development workflows.
 #
-# Install with:  pip install -r requirements-dev.txt
+# Runtime: Python 3.13 (verified 2026-12-02). Install the production
+# requirements first, then:  pip install -r requirements-dev.txt
 # ==========================
 
 # Test / API integration test
-requests==2.32.3
-pytest
-httpx>=0.24,<1.0
-
-# OCR alternatives and utilities kept for experiments / evaluation.
-# Not imported by the production pipeline.
-easyocr==1.7.2
-
-# Optional torch component. Not imported by production code.
-torchvision==0.20.1
+requests==2.34.2
+pytest==9.2.0
+httpx==0.29.0
 
 # Progress bar utility, used only in development scripts.
-tqdm==4.67.1
+tqdm==4.70.1
 
 # Paid / non-local translation experiments (experiments/translation/).
 # NOTE: deep_translator talks to the Google Translate endpoint and is
 # intentionally NOT part of the production (local-first) pipeline.
-deep-translator
+deep-translator==1.11.4
+
+# Removed on 2026-12-02 (nothing in the repository imports them):
+#   easyocr      - pulls in a second OpenCV (opencv-python-headless) that
+#                  conflicts with the opencv-contrib-python PaddleX needs.
+#   torchvision  - unused by production code.
+# Reinstall them in a separate throwaway environment if an experiment needs them.

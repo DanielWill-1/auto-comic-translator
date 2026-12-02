@@ -74,6 +74,11 @@ icons.
 
 ## Phase 3.4 checks (lazy queue)
 
+> The orange outlines and debug cards these older checks refer to are **developer
+> only** since Phase 3.7. Turn on *Developer options → Developer mode* in the popup to
+> see them. With it off, judge the same checks by the translation badge ("Translating…")
+> and the overlay instead of an outline.
+
 1. Load the page with the backend running and the popup's source language set to
    **Japanese**. Only the images near the viewport should be outlined, and at most
    one request should be in flight.
@@ -125,6 +130,169 @@ icons.
 9. Disable the translator from the popup: overlays and the feed panel both
    disappear. Re-enable it: they come back without new requests.
 10. Confirm the feed never shows request IDs, timings, or bounding boxes.
+
+## Phase 3.7 checks (reliability and polish) — NOT YET RUN BY THE OWNER
+
+These cover the Phase 3.7 work that is built and automatically tested but has
+**not** been checked in a real browser. Load the unpacked extension from
+`extension/` again first (`chrome://extensions` → reload), because new files were
+added and the manifest changed.
+
+**Quiet page by default**
+
+1. With the popup's *Developer options → Developer mode* **off** (the default),
+   scroll the fixture: no orange outline around images and no debug card under
+   them. Translations still appear as overlays.
+2. Turn Developer mode **on**: the outlines and debug cards come back. Turn it
+   off: they disappear again without a reload.
+
+**Per-image status badge**
+
+3. While an image translates, a small "Translating…" badge sits in its top-right
+   corner and disappears when the overlay appears. Resize the window: the badge
+   stays in the corner.
+4. Scroll to the Korean near-square panel (no text): a "No text found" badge
+   appears and fades away by itself after a few seconds.
+5. Stop the backend, then scroll to an untranslated image. The badge says
+   **Waiting for backend** (amber border); the image does not turn red.
+6. Start the backend again. Within about 30 seconds the badge disappears and the
+   image translates by itself. Note how long it took.
+7. To provoke the "OCR language not installed" error: stop the backend, rename
+   `~/.paddlex/official_models/korean_PP-OCRv5_mobile_rec` to anything else,
+   start the backend, choose **Korean** in the popup and scroll. Images show
+   **OCR language not installed** and name Korean, with a **Retry** button, and
+   never show a file path or status code. (The popup should also grey out
+   Korean.) Rename the folder back afterwards.
+8. Tab to a **Retry** button: it shows a white focus ring and Enter/Space retries.
+
+**Overlay anchoring (new fix, please look closely)**
+
+9. On the fixture the overlay text should sit exactly over the source text, as
+   before. This matters most on a **real** comic page: the overlay layer used to
+   rely on its static position, which only happened to be right in flex/grid
+   containers. It now has `top: 0; left: 0` explicitly. If regions appear shifted
+   down by roughly the image height on any page, that is a regression — tell me
+   which site.
+
+**Feed panel with the keyboard**
+
+10. Open the feed with the **Feed** button using Enter: focus lands on the × button.
+11. Press **Escape**: the panel closes and focus returns to the **Feed** button.
+12. With *reduce motion* enabled in your OS, clicking a feed entry jumps to the
+    image instead of scrolling smoothly.
+13. A failed image now leaves a "Translation unavailable" entry in the feed (this
+    never worked through the content script before, even though the feed itself
+    supported it).
+
+**Popup**
+
+14. The popup's **This page** card shows live counts, for example
+    `3 translated · 1 queued`, and "Waiting for the backend." while paused. On a
+    browser page such as `chrome://extensions` it says the translator is not
+    active there.
+15. Languages whose OCR models are not installed are greyed out and marked
+    "(not installed)"; a saved choice that cannot be served shows a note under
+    the picker. If the backend is off, nothing is greyed out.
+
+## Fast mode and per-site opt-in — NOT YET RUN BY THE OWNER
+
+Reload the unpacked extension first. The manifest changed (new permissions), so
+Chrome may ask you to approve them.
+
+**Fast mode**
+
+16. Turn **Fast mode** on in the popup and scroll the fixture. Translations should
+    arrive noticeably sooner. Look at the Japanese pages: Fast mode is known to add
+    the occasional junk region and misread a line, so judge whether that is
+    acceptable for you.
+17. Turn it off again: new images use the accurate models. Images already translated
+    keep their text (nothing is retranslated).
+18. If you rename `~/.paddlex/official_models/PP-OCRv6_small_det`, restart the
+    backend and reopen the popup: the switch is greyed out with "The faster OCR
+    models are not installed on the backend." Rename it back afterwards.
+
+**This site (real comic sites)**
+
+19. Open a real comic reader page you are allowed to read, then open the popup. The
+    **This site** card says "Not enabled on <host>. Nothing runs on this site until
+    you turn it on." Confirm nothing outlined or injected anything on that page yet.
+20. Press **Enable on this site**. The browser shows ONE prompt naming the site and
+    the image servers its pages use. Allow it. The card changes to "Enabled on …".
+    The page gets translation badges and overlays without a reload.
+21. If images do not translate and show **Image server not allowed**, press **Update
+    image servers** (a page loads images from servers the scan did not see yet).
+22. If they show **Image can't be read**, the image server probably checks the
+    `Referer` header, which an extension cannot send. Tell me the site type.
+23. Reload the page: it still works (the registration is persistent). Restart the
+    browser: still works.
+24. Open **Enabled sites** in the popup and press **Remove** next to the site. Reload:
+    nothing runs, and chrome://extensions → Details → Site access no longer lists it.
+25. Press **Enable on this site** and **decline** the prompt: nothing changes and the
+    popup says so.
+26. On `chrome://extensions` the card says the extension can't run on that page.
+
+## Phase 4.1 checks (smart typesetting) — NOT YET RUN BY THE OWNER
+
+Reload the unpacked extension first (a new file, `lib/typesetting.js`, was added).
+
+27. Scroll to a Japanese page with vertical text. The English should sit in a box that is
+    **wider than the original narrow column**, in readable lines with whole words (no
+    "He / re" splits), still covering the original Japanese. Compare with the same page
+    after turning **Fit text to the page** off in the popup: the text should snap back to
+    the original narrow boxes and spill or crowd. Turn it on again; nothing is
+    retranslated (watch the backend log for new requests).
+28. Look for text that **runs outside its box** or is **cut off**. The engine measures
+    text with a canvas and wraps for a box 4% narrower than the drawn one; if you see any
+    line touching or crossing a box edge, tell me the page and your zoom level.
+29. Look at neighbouring columns/bubbles: boxes should not sit on top of each other. A
+    few overlaps are expected in dense pages; many are a problem.
+30. Look for boxes that now cover **too much of the artwork**. Note which page and how it
+    compares to the original text area.
+31. Resize the window and change the browser zoom: the layout should adapt (lines and
+    font size change) and stay inside the image.
+32. A very long translation (the longer Korean/Chinese sample pages): the text should
+    still be fully readable; a trailing "…" means it was truncated, which is a defect worth
+    reporting with the page.
+
+## Phase 4.2 checks (speech bubble detection) — NOT YET RUN BY THE OWNER
+
+Restart the **backend** first (it has new code), then reload the unpacked extension. The
+backend's cache ignores results from before this change on its own.
+
+33. On a Japanese page with white bubbles, the English should now fill **the bubble** rather
+    than just grow around the narrow column. The box should stay inside the bubble outline.
+    (With the Developer options on you can tell an in-bubble box by its
+    `data-act-in-bubble` attribute in DevTools; with them off, judge by eye.)
+34. Look at pages where several bubbles sit side by side at the same height: each bubble
+    should have its **own** English text. Before this change, text from neighbouring bubbles
+    was merged into one string.
+35. The two columns of one bubble should read as **one** translated block, not two separate
+    fragments.
+36. Find text drawn directly on artwork (no bubble). It should look as it did in 4.1: a box
+    grown around the source text, not stretched over a large part of the picture.
+37. Compare with detection **off**: start the backend with `ACT_BUBBLE_DETECTION=false`, reload
+    the page, and see whether the bubble version is better or worse on the pages you care
+    about. If it is worse anywhere, tell me the page.
+38. Timing: a dense page should now finish in a fraction of the time. Note how long the
+    densest page takes from scroll to overlay. If a region that is real dialogue shows no
+    overlay (the feed says "Translation unavailable"), tell me the page: it is the case
+    where real text got merged with noise and the model's output was rejected as babble.
+
+## Phase 4.3 checks (reading order and panels) — NOT YET RUN BY THE OWNER
+
+Restart the **backend** first, then reload the extension and the page.
+
+39. Open the translation feed on a Japanese manga page with several panels. The entries
+    should follow the story: top panel first, then across each row **right to left**.
+40. In a bubble with vertical columns, the single translated block should read the right
+    column first. A centred caption should read top to bottom.
+41. On an English, Korean or Chinese page the feed should go top to bottom, left to right.
+42. On a page with black bands or odd gutters, the order may look like plain top-to-bottom.
+    That is expected (one panel); tell me the page if the order is clearly wrong.
+43. Compare with analysis **off**: start the backend with `ACT_LAYOUT_ANALYSIS=false` and see
+    whether the feed order is better or worse. Tell me any page where it is worse.
+44. Text beside a bubble that used to be glued to far-away fragments should now be its own
+    entry; a real line should no longer show as "Translation unavailable" because of noise.
 
 ## Known limits of this fixture
 

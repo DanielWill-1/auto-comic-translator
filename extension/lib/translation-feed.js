@@ -49,6 +49,7 @@
     const records = new Map();
     let shell = null;
     let toggleButton = null;
+    let closeButton = null;
     let listElement = null;
     let emptyMessage = null;
     let open = false;
@@ -79,13 +80,22 @@
       shell.dataset.actFeed = "true";
       shell.setAttribute("role", "complementary");
       shell.setAttribute("aria-label", "Translation feed");
+      // Escape closes the panel from anywhere inside it and hands focus back to
+      // the toggle, so a keyboard user is never stranded in a hidden panel.
+      shell.addEventListener("keydown", (event) => {
+        if (event?.key === "Escape" && open) {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          closeAndReturnFocus();
+        }
+      });
 
       const header = doc.createElement("div");
       header.className = "act-feed-header";
       const title = doc.createElement("strong");
       title.className = "act-feed-title";
       title.textContent = "Translation Feed";
-      const closeButton = doc.createElement("button");
+      closeButton = doc.createElement("button");
       closeButton.className = "act-feed-close";
       closeButton.type = "button";
       closeButton.textContent = "×";
@@ -93,7 +103,7 @@
       closeButton.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        setOpen(false);
+        closeAndReturnFocus();
       });
       header.append(title, closeButton);
 
@@ -118,7 +128,14 @@
       toggleButton.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        setOpen(!open);
+        if (open) {
+          closeAndReturnFocus();
+        } else {
+          setOpen(true);
+          // Opened by the user: move focus into the panel so the keyboard can
+          // reach its entries (and Escape works) without tabbing through the page.
+          closeButton?.focus?.();
+        }
       });
 
       (doc.body || doc.documentElement).append(shell, toggleButton);
@@ -151,6 +168,21 @@
       open = value !== false;
       applyOpenState();
       onEvent(open ? "opened" : "closed", {});
+    }
+
+    function closeAndReturnFocus() {
+      setOpen(false);
+      toggleButton?.focus?.();
+    }
+
+    // Smooth scrolling is motion; honour the reader's reduced-motion preference.
+    function prefersReducedMotion() {
+      const view = doc.defaultView || globalThis;
+      try {
+        return view.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+      } catch {
+        return false;
+      }
     }
 
     function createRegion(region) {
@@ -251,7 +283,10 @@
         return false;
       }
       if (typeof image.scrollIntoView === "function") {
-        image.scrollIntoView({ behavior: "smooth", block: "center" });
+        image.scrollIntoView({
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
+          block: "center",
+        });
       }
       onEvent("navigated", { image });
       return true;
@@ -412,6 +447,7 @@
       toggleButton?.remove();
       shell = null;
       toggleButton = null;
+      closeButton = null;
       listElement = null;
       emptyMessage = null;
       open = false;

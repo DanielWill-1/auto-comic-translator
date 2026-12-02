@@ -34,10 +34,11 @@ regions with bounding boxes in **original input image pixel coordinates**.
 | `image` | file | — (required) | JPG/PNG/BMP/TIFF/WEBP comic image (≤ 20 MB, 80–8192 px) |
 | `source_language` | string | `auto` | `auto`, `ko`, `ja`, `zh`, `zh-Hans`, `zh-Hant` |
 | `target_language` | string | `en` | target language code (currently `en`) |
+| `ocr_profile` | string | server default | `accurate` or `fast` (see *OCR profiles*). Optional and additive; empty or omitted means the server's `ACT_OCR_PROFILE`. Any other value returns `400 UNSUPPORTED_OCR_PROFILE`. `POST /ocr` accepts it too. |
 
-When `source_language=auto`, OCR runs all language readers and **each region
-carries the language of the reader that detected it**; translation uses that
-per-region language. If grouping combines detections, the group uses the
+When `source_language=auto`, OCR runs every installed reader and **each region
+carries the language of the script it was written in** (see *Auto-mode OCR
+readers*); translation uses that per-region language. If grouping combines detections, the group uses the
 confidence-weighted dominant language (ties are resolved deterministically).
 The uploaded filename is never used to decide the language. With no detected
 regions, the resolved top-level language is `unknown` and `regions` is empty.
@@ -116,7 +117,7 @@ only the shared `PP-OCRv6` detection/recognition models installed, `auto` uses
 the Japanese and Chinese readers and skips Korean instead of failing the whole
 request.
 
-Auto mode applies two rules:
+Auto mode applies five rules:
 
 1. **One pass per distinct model set.** `ja`, `zh`, and `zh-Hant` resolve to the
    same `PP-OCRv6` files, so that model set runs once rather than once per
@@ -124,11 +125,30 @@ Auto mode applies two rules:
    never merged with another language.
 2. **The recognized text names the language, not the reader.** The reader key is
    an installation detail, not a detection result. Each line is labelled by its
-   script (Hangul → `ko`, kana → `ja`, Han → `zh`); a line with no identifiable
-   script (digits, Latin, symbols) takes the page's confidence-weighted dominant
-   script language, so a short misread cannot outvote the page's real text. Han
+   script (Hangul → `ko`, kana → `ja`, Han → `zh`). A line with no identifiable
+   script (digits, Latin, symbols) takes the page's dominant script language.
+   Han-only text on a page whose dominant language is Japanese or Korean takes
+   that page language (kanji or hanja are not sent to the Chinese model). Han
    cannot distinguish Simplified from Traditional Chinese, so Han-only pages
    resolve to `zh`; request `zh-Hant` explicitly for Traditional Chinese.
+3. **The page language is a weighted vote.** Each line votes for its script,
+   weighted by confidence and length, and only lines at or above
+   `AUTO_MINORITY_SCRIPT_MIN_CONFIDENCE` (0.5) vote, so a one-glyph misread by the
+   wrong reader cannot name the page. If no line clears that bar, all lines vote.
+4. **Readers that disagree are reconciled by script, not by confidence alone.**
+   When two readers report overlapping regions (IoU > 0.5) one survives: a region
+   whose script fits the page beats one with no script, which beats one in a
+   foreign script; confidence only breaks ties within a tier. A region in a
+   script the page does not use is dropped when its confidence is below
+   `AUTO_MINORITY_SCRIPT_MIN_CONFIDENCE`. Confident foreign-script text, for
+   example a genuine Korean line on a Chinese page, is kept.
+5. **A reader that does not own the page cannot add weak letter or digit junk.**
+   The reader whose models match the page language (the shared `PP-OCRv6` reader
+   for Japanese and Chinese, the Korean reader for Korean) is trusted. Fragments
+   with no script that contain a letter or digit ("KA", "7044+7") from any other
+   reader are dropped below `AUTO_FOREIGN_READER_MIN_CONFIDENCE` (0.9).
+   Punctuation-only text such as an ellipsis is kept, and nothing is dropped when no
+   reader that ran owns the page language.
 
 An explicit `source_language` stays strict: if that language's OCR model files
 are missing, the request reports a controlled setup error instead of silently
@@ -344,11 +364,92 @@ Same request shape as `/translate`, but runs **OCR only** and returns:
 whether Transformers plus all local Marian model directories, weights, and
 tokenizer files are present. It does not load models or run inference. It
 returns `ocr_ready`, `translation_ready`, and the additive `ocr_languages` list
-(the readers `source_language=auto` will use, derived from local files only);
+(the readers `source_language=auto` will use, derived from local files only) and
+`ocr_profile` (`accurate` or `fast`, see *OCR profiles* below);
 the HTTP status is `200` when both flags are true and `503` otherwise. A missing
 local model makes `ocr_ready` false, while auto-mode requests can still succeed
 with the readers that are installed. Requests can still return OCR with
 per-region `translation_status: "fallback"`.
+
+## Speech bubbles and text areas (`regions[].bubble`)
+
+Every region carries an additive `bubble`: `{x1, y1, x2, y2}` in original image pixels, or
+`null`. It is the *available area* around the text: the largest rectangle that contains the
+region's `bbox` and stays inside the speech bubble or caption box around it. The extension
+uses it as the space to typeset English into. A client that ignores it loses nothing, and
+`null` means "none found" (text on artwork, an open background, or detection switched off).
+
+How it is found (classical OpenCV, no model; `backend/bubbles.py`): sample a thin ring just
+outside the text; if it is one fairly uniform colour, flood-fill outward in Lab (following a
+gradient, stopped by a dark outline), put the text boxes back, reject a fill that leaked
+into the page or reaches the edge of the largest search window, then grow the largest
+rectangle that stays inside the fill. It is colour-agnostic: white, tinted, gradient and dark
+bubbles all work. `ACT_BUBBLE_DETECTION=false` switches it off, which also restores the
+previous grouping exactly.
+
+**Grouping.** OCR lines that share a bubble are grouped into one region (their `bbox` is
+the union, `bubble` the union of their areas) instead of being grouped only by vertical
+position, which used to merge text from unrelated bubbles at the same height into one
+translation. Lines with no detectable bubble keep the old vertical-proximity grouping.
+Regions therefore come back in a different number and shape than before on pages with
+bubbles; the response contract is otherwise unchanged.
+
+## Reading order and panels (`regions[].panel`, `layout`)
+
+Regions are returned **in reading order**, and the extension's translation feed shows them in
+exactly that order (the overlay positions are unaffected). Two additive fields describe it:
+
+- `regions[].panel`: index into `layout.panels` of the panel the region sits in, or `null`.
+- `layout`: `{ "reading_direction": "rtl" | "ltr", "panels": [{x1, y1, x2, y2}, ...] }` in
+  original image pixels, panels listed in reading order; `null` when layout analysis is off.
+  A crop or a page with no detectable gutters reports a single panel covering the image.
+
+Order: the page is split into panels (`backend/layout.py`: recursive XY-cut on an ink mask,
+white gutters first, then black; classical OpenCV, no model), panels are read top to bottom and
+across a row right to left for a Japanese page (`reading_direction: "rtl"`, chosen when the
+dominant detected language is `ja`) and left to right otherwise. Inside a panel, regions are
+ordered by XY-cut too, with vertical text read in columns from the right. The same ordering
+joins the lines inside one region, so a centred caption reads top to bottom and a Japanese
+bubble's columns read right to left (they used to be joined by left edge, which got both wrong).
+`ACT_LAYOUT_ANALYSIS=false` switches panels off (regions then keep the grouping order, `panel`
+is `null`, `layout` is `null`). Failure of the analysis never fails a request.
+
+**Grouping change.** The vertical-proximity fallback (lines with no detectable bubble) used to
+join any lines that shared a height, however far apart sideways, so noise fragments 100-200 px
+away were merged into a real line and the merged text was rejected as babble. Lines are now only
+grouped when the sideways gap is at most `text_group_max_gap_factor` (default 3) times the
+thicker line's thickness; `0` restores the old behaviour.
+
+**Translation guard.** The translation model's output is capped relative to its input (a
+translation more than 3x its source plus 16 tokens is almost always the model babbling on
+noise), texts are batched by length, and a degenerate repeated-phrase "translation" is
+returned as `translation_status: "fallback"` with the original text, which clients do not
+draw over the image.
+
+## OCR profiles
+
+`ACT_OCR_PROFILE` selects the backend's default local OCR model set. It is read
+once at startup; an unknown value stops the server with a clear error. A request may
+override it for itself with the `ocr_profile` form field (the extension's **Fast
+mode** switch does exactly that), so the two profiles can be used side by side. Each
+profile builds its own readers the first time it is used (a few seconds), and they
+live in the same process.
+
+| Profile | Models (detection / recognition) | Notes |
+|---|---|---|
+| `accurate` (default) | `PP-OCRv6_medium_det` + `PP-OCRv6_medium_rec` for `ja`/`zh`/`zh-Hant`; `PP-OCRv5_server_det` + `korean_PP-OCRv5_mobile_rec` for `ko` | The original model set. |
+| `fast` | `PP-OCRv6_small_det` + `PP-OCRv6_small_rec` for `ja`/`zh`/`zh-Hant`; `PP-OCRv5_mobile_det` + `korean_PP-OCRv5_mobile_rec` for `ko` | About 3.7x (ja/zh) and 4.8x (ko) faster OCR on CPU, with some dropped or altered characters. |
+
+Models are read from `~/.paddlex/official_models` only; requests never download.
+A profile whose models are missing makes those readers unavailable (auto mode skips
+them, an explicit language returns `503 OCR_READERS_UNAVAILABLE`). The profile is
+part of the cache fingerprint, so switching profiles never serves results produced
+by the other one. Measurements: [`PERFORMANCE.md`](PERFORMANCE.md).
+
+`GET /ready` reports the default as `ocr_profile` and, additively, `ocr_profiles`:
+the installed languages for each profile, for example
+`{"accurate": ["ko","ja","zh","zh-Hant"], "fast": []}`. A client can offer Fast mode
+only when its models are present.
 
 ## Request IDs and CORS
 

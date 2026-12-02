@@ -1,23 +1,40 @@
 {
   "manifest_version": 3,
   "name": "Auto Comic Translator",
-  "version": "0.1.0",
-  "description": "Manage local translation preferences and test selected comic images.",
-  "permissions": ["storage"],
-  "host_permissions": ["http://127.0.0.1:8000/*"],
+  "version": "0.2.0",
+  "description": "Translate comic pages locally. Runs only on sites you enable.",
+  "permissions": [
+    "storage",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
   "content_scripts": [
     {
-      "matches": ["http://127.0.0.1:8080/*"],
-      "css": ["content.css"],
+      "matches": [
+        "http://127.0.0.1:8080/*"
+      ],
+      "css": [
+        "content.css"
+      ],
       "js": [
         "lib/image-detector.js",
+        "lib/error-info.js",
         "lib/translation-queue.js",
         "lib/lazy-observer.js",
+        "lib/typesetting.js",
         "lib/overlay-renderer.js",
+        "lib/status-badge.js",
         "lib/translation-feed.js",
         "lib/translation-api.js",
         "content.js"
@@ -31,5 +48,6 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
-  }
+  },
+  "minimum_chrome_version": "96"
 }

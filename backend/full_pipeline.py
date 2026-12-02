@@ -20,6 +20,11 @@ class TranslatedRegion:
     translation_time_ms: float
     source_language: str | None = None
     translation_status: str = "ok"  # "ok" | "fallback"
+    # Phase 4.2: available area around the text (speech bubble / text area), in original
+    # image pixels, or None.
+    bubble: dict[str, int] | None = None
+    # Phase 4.3: index into the result's `layout.panels`, or None.
+    panel: int | None = None
 
 
 @dataclass
@@ -45,6 +50,8 @@ class FullPipelineResult:
     num_regions: int
     regions: list[TranslatedRegion]
     timings: PipelineTimings = field(default_factory=PipelineTimings)
+    # Phase 4.3: {"reading_direction", "panels"} the regions were ordered by, or None.
+    layout: dict | None = None
 
 
 def _normalize_bbox(bbox: list[list[int]]) -> dict[str, int]:
@@ -147,6 +154,8 @@ class FullPipeline:
                 translation_time_ms=trans_r.processing_time_ms,
                 source_language=lang,
                 translation_status=trans_r.status,
+                bubble=getattr(ocr_r, "bubble", None),
+                panel=getattr(ocr_r, "panel", None),
             ))
 
         total_ms = (time.perf_counter() - start) * 1000
@@ -164,6 +173,7 @@ class FullPipeline:
             total_time_ms=round(total_ms, 2),
             num_regions=len(regions),
             regions=regions,
+            layout=getattr(ocr_response, "layout", None),
             timings=PipelineTimings(
                 preprocessing_ms=ocr_timings.preprocessing_ms,
                 ocr_ms=ocr_timings.ocr_ms,
@@ -239,8 +249,13 @@ def full_pipeline_result_to_dict(
             # The HTTP contract adds a browser-friendly box while retaining
             # the original OCR polygon under a clear compatibility name.
             region["bbox_points"] = r.bbox
+            # Additive (Phase 4.2): the speech bubble / text area around the text as
+            # {x1, y1, x2, y2} in original image pixels, or null when none was found.
+            region["bubble"] = r.bubble
+            # Additive (Phase 4.3): the index of the page panel this region is in, or null.
+            region["panel"] = r.panel
         regions.append(region)
-    return {
+    payload = {
         "api_version": result.api_version,
         "source_language": result.source_language,
         "target_language": result.target_language,
@@ -254,3 +269,9 @@ def full_pipeline_result_to_dict(
         "num_regions": result.num_regions,
         "regions": regions,
     }
+    if not legacy_bbox:
+        # Additive (Phase 4.3). `regions` are in reading order. `layout` says how the page was
+        # read ("rtl" or "ltr") and where its panels are ({x1,y1,x2,y2}, in reading order), or
+        # is null when layout analysis was off.
+        payload["layout"] = result.layout
+    return payload

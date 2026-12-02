@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,39 @@ class TranslationProvider(Protocol):
     def translate(
         self, texts: list[str], source_lang: str, target_lang: str
     ) -> list[TranslationResult]: ...
+
+
+def looks_degenerate(source: str, output: str) -> bool:
+    """Whether ``output`` is the model babbling on noise, not a translation of ``source``.
+
+    Fed a fragment of noise ("No かよ… 天"), the model repeats one phrase until it hits its
+    length limit ("No, no, no, no, ..."). The test is deliberately narrow so a real laugh
+    or stutter is never caught: the output has at least 8 words, is more than 4 times as
+    long as the source, and a phrase of 1-4 words repeated back to back at least 4 times
+    makes up at least 60% of it.
+    """
+    words = [w for w in re.findall(r"[\w']+", output.lower()) if w]
+    if len(words) < 8 or len(output) <= 4 * max(1, len(source.strip())):
+        return False
+    for unit in range(1, 5):
+        covered = 0
+        index = 0
+        while index + unit <= len(words):
+            repeats = 1
+            while (
+                index + (repeats + 1) * unit <= len(words)
+                and words[index + repeats * unit : index + (repeats + 1) * unit]
+                == words[index : index + unit]
+            ):
+                repeats += 1
+            if repeats >= 4:
+                covered = max(covered, repeats * unit)
+                index += repeats * unit
+            else:
+                index += 1
+        if covered >= 0.6 * len(words):
+            return True
+    return False
 
 
 class MarianMTProvider:
@@ -107,28 +141,50 @@ class MarianMTProvider:
 
         results: list[TranslationResult] = []
         try:
-            for i in range(0, len(texts), self.config.batch_size):
-                batch = texts[i : i + self.config.batch_size]
+            # Texts of similar length are batched together, so one fragment of noise
+            # cannot hold a batch of real sentences until the generation limit; each
+            # batch's output is capped from its own longest input.
+            lengths = [
+                len(tokenizer(text, truncation=True)["input_ids"]) for text in texts
+            ]
+            order = sorted(range(len(texts)), key=lambda index: lengths[index])
+            decoded_by_index: dict[int, str] = {}
+            for i in range(0, len(order), self.config.batch_size):
+                indices = order[i : i + self.config.batch_size]
+                batch = [texts[index] for index in indices]
                 inputs = tokenizer(
                     batch, return_tensors="pt", padding=True, truncation=True
                 )
-                translated = model.generate(**inputs)
+                limit = min(
+                    self.config.max_length,
+                    int(
+                        self.config.max_new_tokens_factor
+                        * max(lengths[index] for index in indices)
+                    )
+                    + self.config.max_new_tokens_allowance,
+                )
+                translated = model.generate(**inputs, max_new_tokens=limit)
                 decoded = tokenizer.batch_decode(
                     translated, skip_special_tokens=True
                 )
                 if len(decoded) != len(batch):
                     raise RuntimeError("Translation model returned an invalid batch")
-                for orig, trans in zip(batch, decoded):
-                    elapsed = (time.perf_counter() - start) * 1000
-                    results.append(TranslationResult(
-                        original_text=orig,
-                        translated_text=trans,
-                        source_language=source_lang,
-                        target_language=target_lang,
-                        confidence=0.85,
-                        processing_time_ms=round(elapsed, 2),
-                        status="ok",
-                    ))
+                decoded_by_index.update(zip(indices, decoded))
+            for index, orig in enumerate(texts):
+                elapsed = (time.perf_counter() - start) * 1000
+                output = decoded_by_index[index]
+                babbling = looks_degenerate(orig, output)
+                results.append(TranslationResult(
+                    original_text=orig,
+                    # A babbling "translation" is worse than none: report the usual
+                    # fallback (the original text, not drawn over the image).
+                    translated_text=orig if babbling else output,
+                    source_language=source_lang,
+                    target_language=target_lang,
+                    confidence=0.0 if babbling else 0.85,
+                    processing_time_ms=round(elapsed, 2),
+                    status="fallback" if babbling else "ok",
+                ))
         except Exception:
             return (
                 self._fallback_translate(texts, source_lang, target_lang, start),

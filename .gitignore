@@ -28,3 +28,4 @@ data/
 
 # Local tooling scratch (preserved from original repo)
 .commandcode/taste/taste.md
+.venv-py311/

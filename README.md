@@ -27,8 +27,8 @@ preprocessing, OCR extraction, translation, and structured output delivery.
 | Phase 3.4 | Lazy translation queue (`IntersectionObserver`, bounded to one request) | Complete — manual Chromium verification passed |
 | Phase 3.5 | On-image overlay renderer for translated regions | Complete — manual Chromium verification passed |
 | Phase 3.6 | Translation feed (reading-order panel) and expanded chapter fixture | Complete — manual Chromium verification passed |
-| Phase 3.7 | Reliability and polish | Planned — see `docs/ROADMAP.md` |
-| Phase 4 | Advanced reading quality (typesetting, bubble/panel layout, chapter state, context-aware translation, native-looking rendering) | Planned — see `docs/ROADMAP.md` |
+| Phase 3.7 | Reliability and polish (failure handling, per-site opt-in, Fast mode, accessibility) | Complete — owner reports it works in Chromium; Edge untested |
+| Phase 4 | Advanced reading quality (typesetting, bubble/panel layout, chapter state, context-aware translation, native-looking rendering) | In progress — 4.1 smart typesetting, 4.2 bubble detection and 4.3 panel/reading order built, awaiting browser check; see `docs/ROADMAP.md` |
 | Phase 5 | Productization and general release (packaging, model manager, first-run setup, store distribution) | Planned — see `docs/ROADMAP.md` |
 
 ### Where this is going
@@ -72,9 +72,9 @@ TranslationEngine (MarianMT — local pretrained models: ko->en, ja->en, zh->en)
 FullPipelineResult (original + translated text, bbox, timing per region)
 ```
 
-> Note: production OCR uses **PaddleOCR**. EasyOCR and `torchvision` are only
-> referenced opportunistically and are not part of the production path; they
-> are kept under `requirements-dev.txt` for experiments.
+> Note: production OCR uses **PaddleOCR 3.x**. EasyOCR and `torchvision` are not
+> used by the project and are no longer listed in `requirements-dev.txt`
+> (EasyOCR installs a second OpenCV that conflicts with the one PaddleX needs).
 
 ## Repository layout
 
@@ -131,23 +131,26 @@ python scripts/download_models.py
 
 ## Requirements
 
-- Python 3.11+
+- **Python 3.13** (verified 2026-12-02). Python 3.14 is not supported yet because
+  `paddlepaddle` publishes no 3.14 wheel for Windows.
 - Virtual environment at `.venv/` with dependencies installed
+- Local OCR models in `~/.paddlex/official_models` (PaddleOCR 3.x layout)
 - Pretrained MarianMT models in `./models/`
 
 ## Setup
 
 ```bash
-# Create and activate virtual environment
-python -m venv .venv
+# Create the virtual environment on Python 3.13 (uv installs 3.13 if needed)
+uv python install 3.13
+uv venv --python 3.13 .venv
 .venv\Scripts\activate    # Windows
 source .venv/bin/activate  # macOS/Linux
 
-# Install production dependencies
-pip install -r requirements.txt
+# Install production dependencies (exact verified pins)
+uv pip install -r requirements.txt     # or: pip install -r requirements.txt
 
 # (Optional) dev/test dependencies for experiments and integration tests
-pip install -r requirements-dev.txt
+uv pip install -r requirements-dev.txt
 
 # Download pretrained translation models (one-time)
 python scripts/download_models.py
@@ -165,9 +168,18 @@ python scripts/download_models.py
 5. Open the Auto Comic Translator popup from the browser toolbar.
 6. Confirm the backend status shows **Backend connected**.
 
-The popup saves local preferences and checks the backend.
+The popup saves local preferences and checks the backend. Two things in it matter
+for real use:
 
-**Phase 3.3 — explicit trigger.** Alt+Click an outlined comic candidate to send
+- **Fast mode** uses the backend's smaller OCR models: several times quicker, but it
+  can miss or change some characters, so it is off by default.
+- **This site → Enable on this site** turns the extension on for the site in the
+  active tab (and the image servers its pages use). The browser asks once. Nothing
+  runs on any site you have not enabled; only the built-in test page
+  (`http://127.0.0.1:8080`) is always on.
+
+**Phase 3.3 — explicit trigger.** Alt+Click a comic image (outlined when *Developer
+mode* is on) to send
 that single image to `POST /translate` and show a temporary debug card with the
 original and translated text. Manual Chromium verification of this round trip
 passed: the extension sent `POST /translate`, the response was HTTP 200 with
@@ -214,15 +226,16 @@ disabling the translator removes both.
 
 From the repository root, run `python -m http.server 8080 --bind 127.0.0.1`
 and open `http://127.0.0.1:8080/dev/test-site/`. The fixture uses local sample
-images; orange outlines mark candidates and a dashed amber outline marks a
-queued or in-flight image. Select **Japanese** in the popup and scroll toward
+images; with *Developer mode* on, orange outlines mark candidates and a dashed amber
+outline marks a queued or in-flight image (off by default). Select **Japanese** in the popup and scroll toward
 the first Japanese sample to watch it translate automatically, or Alt+Click it
 to trigger the same request manually. Translated regions are drawn over the
 image as soon as a validated result arrives. The content script is limited to
 the exact `127.0.0.1` host. See [`dev/test-site/README.md`](dev/test-site/README.md)
 for the full manual check.
 
-The Phase 3.3 backend OCR compatibility fix supports PaddleOCR 2.x and 3.x.
+The pinned runtime is PaddleOCR 3.x. PaddleOCR 2.x support was removed on
+2026-12-02; an older install is rejected with a clear setup error.
 A real Japanese image returned OCR regions, and a real `POST /translate`
 request returned valid API v1 JSON. Phase 3.4's browser behaviour is verified by
 the automated extension tests below; the manual Chromium scroll check is still
@@ -329,6 +342,10 @@ Two rules make auto mode both cheaper and more accurate:
   Traditional text.
 
 An explicit source language is never relabelled by these rules.
+
+`ACT_OCR_PROFILE` selects the OCR model set: `accurate` (default) or `fast`, which
+is several times quicker on CPU but drops or alters more characters; see
+[`docs/API.md`](docs/API.md#ocr-profiles) and [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
 The module launcher reads `ACT_HOST` and `ACT_PORT` (defaults:
 `127.0.0.1` and `8000`) and `ACT_MAX_CONCURRENT_INFERENCE` (default `1`).
@@ -472,18 +489,16 @@ Known verification gaps:
   `zh` (Simplified) and Traditional Chinese should be selected explicitly.
 - `datas/korean/Screenshot 2026-09-26 015554.png` is a sound-effect panel with no
   OCR-readable text, so it is expected to return zero regions.
-- The 13 opt-in integration tests all pass, but the file cannot run as a single
-  pytest process on this machine: after several Paddle model sets have been
-  exercised in one process, PaddleX's native inference runner faults with a
-  Windows access violation. Each test passes when it runs in its own process.
-  Run them per group, for example:
+- The 13 opt-in integration tests pass in a **single pytest process** on the
+  Python 3.13 / PaddlePaddle 3.3.1 environment (verified twice on 2026-12-02):
 
   ```bash
-  python -m pytest tests/integration/test_real_pipeline.py -m integration \
-    -k "explicit_language_pipeline and ko"
+  python -m pytest tests/integration/test_real_pipeline.py -m integration
   ```
 
-  This is a native limitation of the local Paddle build, not a backend defect:
-  the served app builds its readers once and handled repeated auto requests
-  (both model families) in one process during the measurements above.
+  Under the previous PaddlePaddle 3.0.0 runtime this crashed with a Windows
+  access violation (`exit=139`) and had to be run per group; that no longer
+  happens.
+- Auto mode still keeps weak script-less fragments (stray digits, punctuation,
+  Latin) from either reader. See `docs/HANDOFF.md`, "Auto-mode merge".
 - These are tracked validation details, not blockers for Phase 3.

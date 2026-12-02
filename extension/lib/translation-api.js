@@ -4,6 +4,8 @@
   const TRANSLATION_TIMEOUT_MS = 60_000;
   const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
   const MAX_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
+  // OCR model sets the backend offers. Omitted means "the backend's default".
+  const OCR_PROFILES = new Set(["accurate", "fast"]);
   const SOURCE_LANGUAGES = new Set([
     "auto",
     "ja",
@@ -13,11 +15,15 @@
   ]);
 
   class TranslationError extends Error {
-    constructor(kind, message, requestId = null) {
+    // `details.status` / `details.code` carry the backend's HTTP status and API
+    // error code so the UI can categorize a failure without parsing `message`.
+    constructor(kind, message, requestId = null, details = {}) {
       super(message);
       this.name = "TranslationError";
       this.kind = kind;
       this.requestId = requestId;
+      this.status = Number.isInteger(details?.status) ? details.status : null;
+      this.code = typeof details?.code === "string" ? details.code : null;
     }
   }
 
@@ -164,6 +170,27 @@
           requestId,
         );
       }
+
+      // Phase 4.2: the speech bubble / text area around the text is optional and only
+      // a layout hint, so a missing or malformed one is dropped instead of failing the
+      // response. It must be a real rectangle, inside the image, that contains the text.
+      const bubble = region.bubble;
+      const usable =
+        isRecord(bubble) &&
+        [bubble.x1, bubble.y1, bubble.x2, bubble.y2].every(Number.isFinite) &&
+        bubble.x1 >= 0 &&
+        bubble.y1 >= 0 &&
+        bubble.x2 > bubble.x1 &&
+        bubble.y2 > bubble.y1 &&
+        bubble.x2 <= width &&
+        bubble.y2 <= height &&
+        bubble.x1 <= bbox.x1 &&
+        bubble.y1 <= bbox.y1 &&
+        bubble.x2 >= bbox.x2 &&
+        bubble.y2 >= bbox.y2;
+      region.bubble = usable
+        ? { x1: bubble.x1, y1: bubble.y1, x2: bubble.x2, y2: bubble.y2 }
+        : null;
     }
 
     return payload;
@@ -173,6 +200,7 @@
     imageBlob,
     sourceLanguage = "auto",
     targetLanguage = "en",
+    ocrProfile,
     backendUrl = DEFAULT_BACKEND_URL,
     timeoutMs = TRANSLATION_TIMEOUT_MS,
     signal,
@@ -196,6 +224,12 @@
         "The saved translation language settings are not supported.",
       );
     }
+    if (ocrProfile !== undefined && !OCR_PROFILES.has(ocrProfile)) {
+      throw new TranslationError(
+        "configuration",
+        "The saved OCR speed setting is not supported.",
+      );
+    }
     if (signal?.aborted) {
       throw new TranslationError("cancelled", "Translation was cancelled.");
     }
@@ -204,6 +238,9 @@
     formData.append("image", imageBlob, filenameForBlob(imageBlob));
     formData.append("source_language", sourceLanguage);
     formData.append("target_language", targetLanguage);
+    if (ocrProfile !== undefined) {
+      formData.append("ocr_profile", ocrProfile);
+    }
 
     const controller = new AbortController();
     let timedOut = false;
@@ -256,6 +293,7 @@
             : `Backend returned HTTP ${response.status} with an invalid ` +
               "error response.",
           response.headers.get("X-Request-ID"),
+          { status: response.ok ? null : response.status },
         );
       }
 
@@ -286,6 +324,7 @@
           "backend-api",
           `Backend returned HTTP ${response.status} (${code}): ${message}`,
           requestId,
+          { status: response.status, code },
         );
       }
 
@@ -321,6 +360,7 @@
     imageBlob,
     sourceLanguage = "auto",
     targetLanguage = "en",
+    ocrProfile,
     backendUrl = DEFAULT_BACKEND_URL,
     timeoutMs = TRANSLATION_TIMEOUT_MS,
     signal,
@@ -344,6 +384,12 @@
         "The saved translation language settings are not supported.",
       );
     }
+    if (ocrProfile !== undefined && !OCR_PROFILES.has(ocrProfile)) {
+      throw new TranslationError(
+        "configuration",
+        "The saved OCR speed setting is not supported.",
+      );
+    }
     if (signal?.aborted) {
       throw new TranslationError("cancelled", "Translation was cancelled.");
     }
@@ -363,6 +409,7 @@
       backendUrl,
       sourceLanguage,
       targetLanguage,
+      ocrProfile,
       imageType: imageBlob.type,
       imageBase64,
     };
@@ -424,6 +471,7 @@
               typeof error?.requestId === "string"
                 ? error.requestId
                 : null,
+              { status: error?.status, code: error?.code },
             );
           }
 

@@ -1,6 +1,6 @@
 # Project handoff
 
-Checkpoint: 2026-10-01
+Checkpoint: 2026-12-02
 
 ## Current state
 
@@ -12,7 +12,16 @@ Checkpoint: 2026-10-01
   (translation feed) are complete.** Each has automated coverage, and the project
   owner ran the browser checks in `dev/test-site/README.md` with no issues
   (recorded 2026-10-01).
-- Phase 3.7 (reliability and polish) is planned and not started.
+- **Environment upgraded and two known issues fixed (2026-12-02).** `.venv` is
+  now Python 3.13 with PaddleOCR 3.7, so the split environment is gone and
+  Korean works from the project venv (see *Environment* below). The
+  single-process integration crash no longer occurs. Auto mode no longer lets a
+  wrong-language reader replace or add junk regions (see *Auto-mode merge*).
+- **Phase 3.7 is in progress (2026-12-02).** C.1-C.5, Fast mode in the popup and
+  per-site opt-in are built and covered by 293 extension tests and 184 backend
+  tests, but **none of the extension work has been checked in a browser**; C.7
+  (Chrome/Edge load check, version bump) is open. See *Phase 3.7 implementation*
+  and *Per-site opt-in (C.3)* below and [`../prompt.md`](../prompt.md), Part C.
 - Phase 4 (advanced reading quality) and Phase 5 (productization and general
   release) are **planned only** — see [`ROADMAP.md`](ROADMAP.md). Do not begin
   either until the Phase 3 → Phase 4 gate in that document is met.
@@ -104,11 +113,49 @@ confidence 0.0 (the Japanese reader reads it as "A" at 0.086), so the pipeline
 correctly returns zero regions. That sample is now recorded in the integration
 test as `TEXT_FREE_SAMPLES` with an empty-result expectation.
 
-Caveat: now that the Korean reader runs in auto mode, it also runs on
-non-Korean pages and can contribute a low-confidence, Korean-labelled region
-(observed on a Japanese sample, translated through the Korean model). Use an
-explicit source language when the page language is known. The global OCR
-confidence threshold was deliberately not changed.
+Caveat (superseded 2026-12-02): the Korean reader's junk regions on non-Korean
+pages are now handled in auto mode; see *Auto-mode merge* below.
+
+## Auto-mode merge (2026-12-02)
+
+Problem, reproduced by recording both readers' raw output on all 26 images in
+`datas/` (`ko` reader and the shared `PP-OCRv6` reader): auto mode kept
+whichever overlapping region had the higher confidence, whatever its script, and
+kept weak regions in scripts the page does not use.
+
+- Sample `122805` (Japanese): the Korean reader's `J=` (0.88) replaced the correct
+  `こね鉢！！` (0.76), so auto returned different text from explicit `ja`.
+- Sample `015435` (Chinese): a bare `78` (1.00) replaced the line `每周干78小时，`.
+- Sample `015446` (Chinese): a 0.38 Hangul glyph was kept and labelled `ko`.
+- Sample `015537` (Korean): the Japanese reader read `ユ` at 0.99 over a Hangul line
+  at 0.95; it lost only because the Korean read happened to score 1.00.
+- Kanji-only words on Japanese pages (`社長`, `節約？`, `七味`) were labelled `zh`
+  and sent to the Chinese model.
+
+Fix (`backend/ocr.py`, auto mode only; the helper functions are pure and unit
+tested): see the four rules in [`API.md`](API.md#auto-mode-ocr-readers). The new
+constant is `AUTO_MINORITY_SCRIPT_MIN_CONFIDENCE = 0.5` in `backend/config.py`.
+`CACHE_PIPELINE_VERSION` is now 2 so cached auto results from the old merge are
+not reused.
+
+Evidence: replaying the recorded rows of all 26 samples through the production
+helpers gave the correct page language 26/26 and 230 → 228 regions. Verified on
+the live server: auto on `122805` now returns the same text as explicit `ja`,
+`015435` keeps the full sentence, the stray Hangul region on `015446` is gone, and
+the Korean sample is unchanged. 19 new tests in `tests/test_auto_merge.py`; they
+fail against the old implementation on exactly the cases above. Explicit
+`source_language` behaviour is covered by tests and unchanged.
+
+Still open (deliberately not changed):
+
+- Weak **script-less** fragments are kept, because a bare `…` or `44` can be real
+  and cannot be told from noise without a ground truth. Examples: a `4` (0.57)
+  from the Korean reader on `122805`, and the shared reader's own low-confidence
+  junk (`VN`, `242`, `6244`), which explicit mode also returns.
+- The 0.5 floor is a conservative midpoint, not a fitted value: no bundled sample
+  contains genuine mixed-script text. Revisit it if a real mixed-language page
+  turns up.
+- The global `OCR_CONFIDENCE_THRESHOLD` (0.15) is unchanged.
 
 ## Phase 3.4 and 3.5 implementation
 
@@ -174,73 +221,213 @@ negatives. `tests/extension/fixture-inventory.test.js` statically verifies that
 every referenced file exists (except the intentional broken source) and that the
 required cases are present.
 
-## Environment split worth knowing
+## Phase 3.7 implementation (2026-12-02)
 
-`requirements.txt` pins `paddleocr==2.9.1`, and the project venv has that version
-(its local models live in `~/.paddleocr/whl`, which currently has `det` for
-`ch`/`en`/`ml` and `rec` for `ch`/`en`/`japan`). A second interpreter on this
-machine — the global Python 3.11 — has PaddleOCR 3.7 with the local PaddleX
-models in `~/.paddlex/official_models` (`PP-OCRv6_medium_det/rec`,
-`PP-OCRv5_server_det`, `korean_PP-OCRv5_mobile_rec`).
+New modules (all content-script globals, plain JS, unit tested):
 
-Consequences, measured on this machine:
+- `extension/lib/error-info.js` — `describeError(error, {sourceLanguage})` turns a
+  `TranslationError` into `{category, title, message, retryable, offline}`.
+  `TranslationError` now also carries the backend's HTTP `status` and API `code`
+  (through the worker's error response), so a `503 OCR_READERS_UNAVAILABLE` can be
+  told apart from any other 503 without parsing a message.
+- `extension/lib/status-badge.js` — the per-image badge (processing / paused /
+  failed with Retry / empty). It reuses the overlay's geometry through the newly
+  exported `ACTOverlayRenderer.computeLayerOrigin`, sits in its own layer next to
+  the image, is a polite live region, and sets text only via `textContent`.
+- `extension/lib/popup-status.js` — pure helpers for the popup: which languages are
+  available, and the "This page" sentence.
 
-- Under the venv (2.9.1): `/ready` reports `ocr_languages: ["ja","zh"]`, and a
-  request for `ko` (or `zh-Hant`) returns **503 `OCR_READERS_UNAVAILABLE`**
-  because the 2.x Korean/Traditional-Chinese recognizer files are not installed.
-  `auto` and explicit `ja` still return 200.
-- Under the global Python (3.7): all four languages are reported and Korean
-  round-trips end to end.
+Changed behaviour:
 
-So the Korean install described above serves the 3.x environment. Making Korean
-work under the pinned 2.9.1 environment needs the matching 2.x recognizer assets
-installed out-of-band; the app never downloads models at request time in either
-case.
+- **Queue** (`translation-queue.js`): `shouldRequeue(error)`. A truthy answer puts
+  the image back at the front as `queued`, emits `requeued`, and pauses the queue
+  (`pause(reason)` / `resume()` / `isPaused()` / `pauseReason()`), so one outage no
+  longer turns every following image into a failure. `counts()` reports images per
+  state and `pendingImages()` lists the waiting ones. `stats()` is unchanged.
+- **Recovery** (`content.js`): while paused for `offline`, the content script asks
+  the service worker (`ACT_CHECK_BACKEND`, restricted to the allowed page origin and
+  the default backend URL) whether `/health` answers, doubling the delay from 2 s to
+  30 s. The delay only resets after a translation actually **completes**, so a
+  backend that passes `/health` but still cannot translate cannot cause a tight loop.
+  Alt+Click and the Retry button also lift a pause. Disabling the translator clears
+  the pause, the poll and every badge.
+- **Developer mode** (`debugMode`, default off): the debug card and the orange
+  candidate outlines only exist when it is on (`<html data-act-debug>`).
+- **Hidden images:** an image hidden after discovery is skipped without a request.
+- **Popup:** a "This page" card (queue counts via `ACT_GET_PAGE_STATUS`, accepted
+  only from this extension), language options disabled when `/ready` says their OCR
+  models are missing (nothing is disabled when availability is unknown), and a
+  Developer options toggle. `fetchReadiness` reads `ocr_languages` and `ocr_profile`
+  from `/ready`, including from a 503 body.
+- **Feed:** Escape, focus handling, reduced-motion scrolling, focus rings.
 
-Measured on 2026-10-01: a backend started fresh with the 3.7 interpreter on a free
-port reports `status: ready`, `ocr_ready: true`, and
-`ocr_languages: ["ko","ja","zh","zh-Hant"]`, and Korean round-trips through
-`/translate`. A backend that has been running on this machine since before the
-Korean models were installed keeps serving the 2.9.1 model set
-(`ocr_languages: ["ja","zh"]`, Korean → 503). Restart such a backend with the
-interpreter that has the models.
+Bugs found and fixed while doing this:
 
-### Native PaddleX fault when many models run in one process
+1. `handleQueueEvent` had a second `failed` branch after an early `return`, so
+   `translationFeed.updateFailed` never ran and failed images left no placeholder.
+   The first version of the fix still did nothing when the very first image failed,
+   because the feed did not exist yet; it now creates the feed.
+2. The overlay layer had `position: absolute` but no `top`/`left`. The renderer's
+   maths assumes the layer sits at its containing block's origin; that only held in
+   flex/grid containers (probably why the fixture check passed). Found by reading,
+   not confirmed on a real page — please check it on one.
 
-The opt-in integration file cannot run as a single pytest process here: after
-several Paddle model sets have been built in one process, PaddleX's static runner
-faults with a Windows access violation (`exit=139`). Every test passes when it
-runs in its own process. The test helper now builds one pipeline per process,
-mirroring the app, which fixed the Korean group; the auto group still needs
-per-group invocation. Recommended commands:
+## Fast mode in the popup (2026-12-02)
 
-```bash
-python -m pytest tests/integration/test_real_pipeline.py -m integration \
-  -k "test_real_local_translation_model"
-python -m pytest tests/integration/test_real_pipeline.py -m integration \
-  -k "explicit_language_pipeline and ko"
-python -m pytest tests/integration/test_real_pipeline.py -m integration \
-  -k "test_real_auto_language_propagation"
-```
+The popup has a **Fast mode** switch (`fastMode`, default off). It does not restart
+anything: the content script sends `ocrProfile: "fast" | "accurate"` with each
+translation, the worker forwards it as the `ocr_profile` form field, and the backend
+applies it for that request only. How it works:
 
-The served app is not affected: it builds its readers once and handled repeated
-auto requests covering both model families in one process.
+- `backend/ocr.py`: `use_ocr_profile(profile)` sets a context variable;
+  `active_ocr_profile()` reads it (falling back to `ACT_OCR_PROFILE`). The context
+  reaches the worker thread because `asyncio.to_thread` copies it, and it cannot leak
+  between requests because each request is its own task.
+- Readers are cached per profile. The server's default profile keeps the plain key
+  (`"ja"`) so `/ready` and the tests are unchanged; another profile uses `"fast:ja"`.
+  Both sets coexist in one process (checked live, no PaddleX fault).
+- The cache fingerprint takes the request's profile, so `fast` and `accurate` results
+  never answer each other (tested, and checked live: same image, two profiles, two
+  cache entries).
+- `/ready` adds `ocr_profiles` (installed languages per profile). The popup disables
+  the switch when `fast` has no models and greys out languages missing under the
+  chosen speed. A saved "on" can always be switched off.
+- Changing the switch applies from the next image; finished translations are kept.
+
+Caveat seen live: on the Japanese sample Fast mode produced a junk `200 B` region
+and one wrong translation. Korean and Chinese were identical. See `PERFORMANCE.md`.
+
+## Per-site opt-in (C.3)
+
+Until now the extension only ran on the test fixture. The popup's **This site** card
+lets the user turn it on per site:
+
+1. The popup (`popup.js`) reads the active tab (`activeTab` grants its URL on opening
+   the popup), scans it for comic-sized images and collects their image-server
+   origins (`lib/sites.js`, capped at 6 per site).
+2. One `chrome.permissions.request` for the site plus those servers, from the click.
+   Declining changes nothing.
+3. The popup messages the worker (`ACT_ENABLE_SITE`, accepted only from the popup
+   page). The worker re-checks the permission, registers the content scripts
+   (`lib/site-registry.js`, persistent, `allFrames: false`), saves the site to
+   `chrome.storage.local.enabledSites`, and injects into the open tab.
+4. Removing a site unregisters it and gives back only the permissions no other site
+   still needs. `onStartup`/`onInstalled` repair registrations to match the saved list
+   (and skip a site whose permission was revoked in browser settings).
+
+Reading images: same-origin images use the page's own fetch as before. A cross-origin
+image is fetched by the worker (`ACT_FETCH_IMAGE`) because CORS blocks the page. The
+worker accepts the request only from the fixture or an enabled site, only for the
+page's own origin or an image server that site was enabled with, only while the
+browser still holds the permission; it sends no cookies, accepts only `image/*` up to
+20 MiB, and its failure replies carry a short reason code, never a URL or error text.
+A refused origin shows **Image server not allowed** with the hint to press **Update
+image servers**.
+
+Privacy: `manifest.json` still matches only `http://127.0.0.1:8080/*`; broad access is
+`optional_host_permissions` (`http://*/*`, `https://*/*`), never `<all_urls>`. Tests
+(`tests/extension/sites.test.js`) enforce this and that the registered file list equals
+the manifest's static list.
+
+Limits, deliberately not hidden: a CDN that checks the `Referer` header will refuse the
+worker's request (an extension worker cannot set it); images inside iframes are not
+handled; the translation overlay is positioned by the same geometry on every site but
+has only been verified on the fixture; the browser permission prompt itself cannot be
+exercised without a browser.
+
+## Auto-mode leftover: wrong-reader fragments (2026-12-02)
+
+Rule 5 in [`API.md`](API.md#auto-mode-ocr-readers): weak letter/digit fragments from a
+reader that does not own the page are dropped below 0.9, punctuation is kept. On the
+26 samples, survivors from the wrong reader went from 23 to 7 (all punctuation) and
+correct regions from the owning reader from 205 to 206. `CACHE_PIPELINE_VERSION` is 3.
+
+Still open: the **manual browser verification** of everything in Phase 3.7, and C.7.
+
+## Environment (split resolved 2026-12-02)
+
+There is now one environment. `.venv` is **Python 3.13.15** (`uv venv --python
+3.13 .venv`) with the exact pins in `requirements.txt`: PaddleOCR 3.7.0,
+PaddlePaddle 3.3.1 (PaddleX 3.7.2), torch 2.15.0 (CPU build), transformers
+5.25.0, numpy 2.3.5, a single OpenCV (`opencv-contrib-python` 4.10.0.84, which
+PaddleX requires), fastapi 0.165.0. `pip check` is clean.
+
+- **Rollback:** the previous Python 3.11 venv (PaddleOCR 2.9.1) is kept at
+  `.venv-py311/` (git-ignored). Delete it once the new environment has proven
+  itself.
+- **Why not Python 3.14:** PaddlePaddle publishes no Windows 3.14 wheel
+  (checked 2026-12-02).
+- `/ready` from the project venv now reports `["ko","ja","zh","zh-Hant"]`;
+  before, the 2.9.1 venv reported `["ja","zh"]` and Korean returned 503.
+- The Marian models in `models/` load and translate under transformers 5.25:
+  real `POST /translate` round trips for `ko`, `ja`, `zh` and `auto` succeed.
+- Models still come from `~/.paddlex/official_models`; nothing was downloaded.
+  `~/.paddleocr/whl` (the 2.x model cache) is no longer used.
+- `requirements-dev.txt` no longer lists `easyocr` or `torchvision`: nothing
+  imports them, and EasyOCR installs a second OpenCV that conflicts with the one
+  PaddleX needs.
+
+Integration tests: the native PaddleX fault (`exit=139`) seen under PaddlePaddle
+3.0.0 no longer occurs. All 13 opt-in tests pass in **one process**
+(`python -m pytest tests/integration/test_real_pipeline.py -m integration`; 4 m 29 s
+and 2 m 24 s on two runs).
+
+Gotchas found on the way:
+
+- `OCREngine(use_gpu=True)` on a machine without CUDA falls back to CPU but then
+  fails in oneDNN (`ConvertPirAttribute2RuntimeAttribute not support`). The
+  default is now `use_gpu=False`; do not pass `True` without a working CUDA setup.
+- `scripts/benchmark.py` refused to run on PaddleOCR 3.x (its download guard
+  only knew the 2.x `maybe_download` hook). Fixed; under 3.x the backend engine
+  already verifies local model files and never downloads.
+- `tests/test_phase25.py::test_ocr_auto_preserves_the_reader_language` assumed
+  `ja`/`zh`/`zh-Hant` use different model files (true only under 2.x); it now
+  pins model signatures so it does not depend on the installed PaddleOCR.
+- transformers prints "Recommended: pip install sacremoses". It is harmless and
+  was not installed, to avoid a new dependency.
+- **A.4 done (2026-12-02):** the PaddleOCR 2.x code path is removed from
+  `backend/ocr.py` (`_paddle_model_directories`, `_require_local_paddle_model`,
+  the 2.x model-file constant and every version branch). An installed PaddleOCR
+  older than 3 now raises `OCRSetupError` (a controlled `503`), and
+  `is_reader_available` reports `False` for it. The legacy-style reader result
+  shape (`[[(polygon, (text, score))]]`) is still accepted because simple readers
+  and test doubles return it. `OCREngine` now defaults to `use_gpu=False`, which
+  removes the oneDNN crash described above for scripts that forgot the flag.
+
+## OCR profiles and speed (2026-12-02)
+
+Explicit `ja`/`zh` OCR was far slower on PaddleOCR 3.x than on the old 2.9.1 venv
+(warm `ja` 1.6 s to 11.3 s). Findings, with numbers in
+[`PERFORMANCE.md`](PERFORMANCE.md):
+
+- oneDNN (`enable_mkldnn=True`) crashes on PaddlePaddle 3.3.1 with the same
+  `ConvertPirAttribute2RuntimeAttribute` error; more CPU threads do not help.
+- Smaller models do: `PP-OCRv6_small` (ja/zh) and `PP-OCRv5_mobile_det` (ko). The
+  owner approved a one-time out-of-band download (about 42 MB into
+  `~/.paddlex/official_models`: `PP-OCRv6_small_det/rec`, `PP-OCRv6_tiny_det/rec`,
+  `PP-OCRv5_mobile_det`). `tiny` was rejected because it reads Japanese as garbage.
+- `small` reads some lines differently (86% of Japanese lines identical to
+  `medium`, a few real character losses), so it is an **opt-in** profile:
+  `ACT_OCR_PROFILE=fast`. `accurate` stays the default. `/ready` reports
+  `ocr_profile`, and the cache fingerprint now includes the profile and the exact
+  model names (and the installed OpenCV distribution, which the old key looked up
+  under a name that is no longer installed).
 
 ## Automated checks
 
-- Extension tests: `node --test "tests/extension/*.test.js"` → **86 passed, 0
-  failed** (queue, observer, content-script integration, overlay renderer,
-  translation feed, fixture inventory).
-- `pytest` → **102 passed, 15 skipped, 3 warnings** (skips are the opt-in
-  real-model integration tests). Includes 17 auto-mode OCR tests in
-  `tests/test_phase3_ocr_auto.py`: reader selection, skip semantics, the
-  503-not-500 contract for an explicitly requested language, one pass per shared
-  model set, and script-based language labelling.
-- Opt-in integration tests (`-m integration`, run per group): **13 passed**. The
-  file cannot run as one process on this machine — see the native PaddleX fault
-  in the environment section below.
-- `python -m compileall backend scripts` → passed.
-- `git diff --check` → clean (only CRLF conversion warnings).
+Run on 2026-12-02 in the Python 3.13 `.venv`:
+
+- Extension tests: `node --test "tests/extension/*.test.js"` → **293 passed, 0
+  failed** (86 before Phase 3.7; the new ones cover error categories, queue
+  pause/requeue/counts, the badge, content-script reliability, accessibility incl.
+  contrast computed from the CSS, and popup logic).
+- `pytest` → **184 passed, 15 skipped** (skips are the opt-in real-model
+  integration tests). New this checkpoint: `tests/test_auto_merge.py` (19),
+  `tests/test_ocr_profile.py` (18), 4 for the 3.x benchmark guard, and the
+  rewritten unsupported-runtime tests.
+- Opt-in integration tests: **13 passed in one process**, three times (the last
+  after A.4); `tests/integration/test_live_http.py` 2 passed.
+- `python -m compileall backend scripts` → clean. `pip check` → clean.
 - No model downloads occurred.
 
 ## Real verification performed
@@ -277,12 +464,120 @@ served on `127.0.0.1:8080`.
   not evaluated by this phase.
 - The debug card is still present (collapsed) and is development UI.
 
+## Phase 4.1 — smart typesetting (2026-12-02)
+
+Phase 4 has started (gate record in `ROADMAP.md`). 4.1 replaces "draw the English in
+the source OCR box with a font guessed from its height" with a layout engine.
+
+- `extension/lib/typesetting.js` — pure and deterministic; the text measurer is injected.
+  `layoutRegions({regions, bounds, measure})` returns, per region, `{rect, fontSize,
+  lines, grown, overlaps, truncated, relaxed, original}`. The rules are listed at the top
+  of the file and in `ROADMAP.md`; the main ones: the box only grows and always contains
+  the source box, text is wrapped by measurement with words kept whole, boxes avoid their
+  neighbours (and the original boxes of regions still to come), growth is capped, with a
+  relaxed second attempt before any text is truncated.
+- `extension/lib/overlay-renderer.js` calls it when `ACTTypesetting` is loaded and smart
+  mode is on, and falls back to the original layout otherwise. Pre-broken lines are
+  rendered with `white-space: pre` (`data-act-fit="lines"`), so the browser cannot re-wrap
+  them. The measurer uses a canvas with the overlay's own font (`600 Npx system-ui`);
+  lines are wrapped for a box 4% narrower than the real one as a safety margin.
+- Setting `smartTypesetting` (default on), popup switch **Fit text to the page**.
+  Flipping it redraws from stored results; nothing is retranslated.
+- New file in the content-script list and the manifest (`lib/typesetting.js`, before the
+  overlay renderer); a test keeps the manifest and the registered list identical.
+
+Bugs found while building it: the first cost function chose skinny boxes that split
+every word (`He / re / 's`) because they had the smallest area; candidates that split a
+word are now rejected unless nothing else fits. Boxes could only grow symmetrically, so
+a column could not grow away from its neighbour; growth to either side is now tried.
+A region shorter than one line could not fit any text under the height cap; the cap now
+has a one-line floor. The wrong-reader filter and the extension's double-injection guard
+(`content.js` now runs once per page, because enabling a site injects into an open tab)
+were fixed in the same round.
+
+Not verified: that the canvas measurement matches Chromium's real text widths, and how
+it looks on real pages. See the checks in `dev/test-site/README.md`.
+
+## Phase 4.2 — speech bubble / text area detection (2026-12-03)
+
+The backend now finds the speech bubble or caption box around each OCR region and returns
+it as an additive `regions[].bubble`; the extension's typesetter uses it as the space to
+grow into. Full description: [`API.md`](API.md#speech-bubbles-and-text-areas-regionsbubble).
+
+- `backend/bubbles.py` — `detect_bubbles(image_rgb, boxes, config)`, plus the pure
+  `group_lines_by_bubble` and `union_area`. Tunables are in `BubbleConfig`
+  (`backend/config.py`), each with its reason in a comment. Detection never raises on bad
+  boxes or odd images; the pipeline also wraps it so an unexpected error falls back to the
+  old grouping instead of failing a request.
+- `backend/pipeline.py` — `_group_text_regions(results, image)` groups by bubble first and
+  falls back to vertical proximity for lines with no bubble; `OCRResult.bubble`;
+  `TranslatedRegion.bubble`; the HTTP serializer adds `bubble` (the CLI JSON shape is
+  unchanged).
+- Extension: `translation-api.js` sanitises `bubble`; `typesetting.js` takes
+  `available`; `overlay-renderer.js` maps the bubble like the text box and sets
+  `data-act-in-bubble`.
+- `ACT_BUBBLE_DETECTION=false` switches detection off and restores the previous grouping
+  exactly (tested).
+
+**Translation fix found while evaluating.** The slowest sample page spent 90 s translating
+junk: noise fragments made the Marian model babble to its 512-token limit, and eight texts
+share a batch, so one fragment held the rest. `backend/translate.py` now caps output at
+`3 x longest input + 16` tokens per batch, batches texts by length, and returns a
+degenerate repeated-phrase output as a `fallback` (original text, not drawn). Real model,
+real texts: 39.2 s to 11.5 s, legitimate translations identical. `CACHE_PIPELINE_VERSION`
+is 5. Small note: the cache fingerprint hashes a default `TranslationConfig()` rather than
+the one in the pipeline config; they are identical in the app, but a custom translation
+config would not change the fingerprint by itself.
+
+What the evidence is, and is not: synthetic scenes where the answer is known (ellipse,
+caption, dark, gradient, noise, halftone, open page, leaky outline, side-by-side bubbles,
+dense columns), a property test that an area always contains its box, and a look at the
+drawn result on the 26 real sample pages. There is no ground-truth set, so there is no
+accuracy figure. About 60% of regions on the manga samples get an area.
+
+Not verified: how it looks in the browser. See checks 33-38 in
+`dev/test-site/README.md`.
+
+## Phase 4.3 — panels and reading order (2026-12-03)
+
+Built: `backend/layout.py` (reading order, panel detection), integrated in
+`OCRPipeline._order_regions` after grouping; `panel`/`layout` plumbed through `OCRResult`,
+`OCRResponse`, `TranslatedRegion`, `FullPipelineResult` and the HTTP serializer (additive, CLI
+JSON unchanged); cache fingerprint includes layout config, pipeline version 7. Contract:
+`docs/API.md` "Reading order and panels". The extension needed no change: the feed already
+renders regions in response order, and the validator passes the new fields through.
+
+Bugs found and fixed on the way (documented because they were mine or silent):
+
+1. **Merged line order** (introduced by my 4.2 grouping): lines were joined by left edge, so a
+   centred Korean caption lost its first line and Japanese columns read backwards. Now joined
+   by reading order.
+2. **Proximity fallback ignored sideways distance**: lines sharing a height were merged
+   however far apart. On `122805.png` it merged the real word `お湯を…` with three low-confidence
+   fragments up to 230 px away; reading order put the noise first, the model babbled, the
+   region fell back, and the integration cache test failed because the cache refuses results
+   containing a fallback. Fixed with `text_group_max_gap_factor`; 15/15 integration tests pass.
+3. **Panel detection, three false starts**: background estimated from the page border picked
+   up a dark browser bar; a single thickest-gutter choice aborted on a bottom margin; ink
+   density cannot tell text lines from panels on small crops (fixed with size gates).
+
+Not fixed (see ROADMAP 4.3 known limits): black-band or non-white gutters give one panel;
+noise on artwork may be read before dialogue; unbubbled adjacent columns stay separate regions.
+
 ## Next action
 
-Phase 3 is functionally complete (3.1–3.6 verified). The next work item is
-**Phase 3.7 — reliability and polish** (failure handling, settings, accessibility,
-browser compatibility), which also satisfies most of the Phase 3 → Phase 4 gate.
+1. **Owner:** reload the unpacked extension and run the "Phase 4.1 checks" in
+   [`../dev/test-site/README.md`](../dev/test-site/README.md): does the English now sit
+   readably over vertical Japanese columns, and do the boxes cover too much art?
+2. **Tune with evidence:** the growth caps, the font floor/ceiling and the 4% width margin
+   are in `DEFAULTS` at the top of `typesetting.js`. Change them only against real pages.
+3. **Edge:** load the extension in Edge once (not yet done).
+4. **4.2 checks** (33-38 in the same file): are bubbles used, and is anything drawn over
+   artwork it should not be? Restart the backend first; it caches nothing across the
+   pipeline-version bump, so old results are not reused.
+5. **4.3 checks** (39-44 in the same file): is the feed in story order on a manga page, and
+   does a panel-heavy page read right to left? Restart the backend first.
+6. Then **4.4 — chapter / session architecture**.
 
-After 3.7, Phase 4 begins at milestone 4.1 (smart typesetting). Phase 4 and
-Phase 5 are documented as planned only in [`ROADMAP.md`](ROADMAP.md) — do not
-start them before the gate conditions there are met.
+Phase 5 is documented as planned only in [`ROADMAP.md`](ROADMAP.md) and must not start
+before the Phase 4 → Phase 5 condition there is met.

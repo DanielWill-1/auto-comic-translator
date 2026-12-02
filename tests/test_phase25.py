@@ -241,6 +241,13 @@ def test_ocr_auto_preserves_the_reader_language(monkeypatch):
     monkeypatch.setattr(
         "backend.ocr.is_reader_available", lambda lang: lang in x_positions
     )
+    # Real PaddleOCR 3.x maps ja/zh/zh-Hant onto one shared model set, which auto
+    # mode deliberately runs once. This test is about label preservation, so it
+    # gives each language its own model set and stays independent of whichever
+    # PaddleOCR version is installed.
+    monkeypatch.setattr(
+        "backend.ocr._reader_model_signature", lambda lang: (lang,)
+    )
     detected = engine.recognize(np.zeros((100, 500, 3), dtype=np.uint8), "auto")
     assert {region.language for region in detected.results} == set(
         engine.SUPPORTED_LANGS

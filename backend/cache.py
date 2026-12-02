@@ -14,6 +14,8 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Iterator
 
+import backend.config as _config
+from backend.ocr import active_ocr_profile, paddleocr3_model_names
 from backend.config import (
     API_VERSION,
     CACHE_PIPELINE_VERSION,
@@ -92,6 +94,20 @@ def _installed_version(package: str) -> str:
         return "not-installed"
 
 
+def _opencv_version() -> str:
+    """Version of whichever OpenCV distribution is installed (exactly one should be)."""
+    for distribution in (
+        "opencv-python",
+        "opencv-contrib-python",
+        "opencv-python-headless",
+        "opencv-contrib-python-headless",
+    ):
+        installed = _installed_version(distribution)
+        if installed != "not-installed":
+            return installed
+    return "not-installed"
+
+
 def _finite_number(value: object) -> bool:
     return (
         not isinstance(value, bool)
@@ -104,9 +120,11 @@ def processing_config_fingerprint(
     pipeline_config: PipelineConfig | None = None,
     *,
     schema_version: int = CACHE_SCHEMA_VERSION,
+    ocr_profile: str | None = None,
 ) -> str:
     """Hash only settings and model identities that can affect a result."""
     config = pipeline_config or PipelineConfig(use_gpu=False)
+    profile = ocr_profile or active_ocr_profile()
     model_ids = {
         "ko-en": "Helsinki-NLP/opus-mt-ko-en",
         "ja-en": "Helsinki-NLP/opus-mt-ja-en",
@@ -130,21 +148,37 @@ def processing_config_fingerprint(
                 "paddlepaddle": _installed_version("paddlepaddle"),
             },
             "supported_languages": SUPPORTED_LANGUAGES,
+            "profile": profile,
+            "models": {
+                language: list(paddleocr3_model_names(language, profile))
+                for language in ("korean", "japan", "ch", "chinese_cht")
+            },
             "confidence_threshold": config.confidence_threshold,
             "use_gpu": config.use_gpu,
         },
         "preprocessing": {
             "implementation": "ImagePreprocessor-v1",
             "versions": {
-                "opencv-python": _installed_version("opencv-python"),
+                "opencv": _opencv_version(),
                 "Pillow": _installed_version("Pillow"),
                 "numpy": _installed_version("numpy"),
             },
             "config": asdict(config.preprocessing),
         },
         "grouping": {
-            "implementation": "vertical-proximity-v1",
+            "implementation": "vertical-proximity-v2",
             "proximity_px": config.text_group_proximity_px,
+            "max_gap_factor": config.text_group_max_gap_factor,
+        },
+        # Phase 4.3: reading order and panels change the result.
+        "layout": {
+            "implementation": "xy-cut-v1",
+            "config": asdict(config.layout),
+        },
+        # Phase 4.2: bubble-aware grouping and the `bubble` field change the result.
+        "bubbles": {
+            "implementation": "color-ring-floodfill-v1",
+            "config": asdict(config.bubbles),
         },
         "translation": {
             "provider": "MarianMTProvider",

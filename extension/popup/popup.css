@@ -390,3 +390,117 @@ h1 {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Phase 3.7: page status, language note, developer options. */
+.page-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border, #d7dde8);
+  border-radius: 10px;
+}
+
+.page-card h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.page-status-text {
+  margin: 0;
+  font-size: 13px;
+}
+
+.page-status-text[data-tone="warn"] {
+  color: #92400e;
+}
+
+.page-status-text[data-tone="busy"] {
+  color: #1d4ed8;
+}
+
+.field-hint:empty {
+  display: none;
+}
+
+.developer-section {
+  padding: 8px 12px;
+  border: 1px dashed var(--border, #d7dde8);
+  border-radius: 10px;
+}
+
+.developer-section summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.developer-section summary:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+select option:disabled {
+  color: #94a3b8;
+}
+
+/* C.3: per-site opt-in. */
+.site-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border, #d7dde8);
+  border-radius: 10px;
+}
+
+.site-card h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.site-text {
+  margin: 0 0 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.site-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.site-actions [hidden],
+.site-card [hidden] {
+  display: none;
+}
+
+.enabled-sites {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.enabled-sites summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.enabled-sites summary:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.site-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.site-list:empty::before {
+  content: "None yet.";
+  color: #64748b;
+}

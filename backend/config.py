@@ -56,6 +56,26 @@ def _positive_env_int(name: str, default: int, maximum: int) -> int:
     return value
 
 
+OCR_PROFILES: tuple[str, ...] = ("accurate", "fast")
+
+
+def _ocr_profile_from_env() -> str:
+    raw_value = os.getenv("ACT_OCR_PROFILE", "accurate").strip().lower()
+    if raw_value not in OCR_PROFILES:
+        raise ValueError(
+            f"ACT_OCR_PROFILE must be one of {', '.join(OCR_PROFILES)}"
+        )
+    return raw_value
+
+
+# Which local OCR model set the backend uses (PaddleOCR 3.x). "accurate" is the
+# default: PP-OCRv6 medium for Japanese/Chinese, PP-OCRv5 server detection for
+# Korean. "fast" trades some accuracy for roughly 3.7x (ja/zh) and 4.8x (ko) faster
+# OCR on CPU: PP-OCRv6 small, and PP-OCRv5 mobile detection for Korean. It needs
+# those models in ~/.paddlex/official_models; nothing is downloaded at request time.
+# See docs/PERFORMANCE.md for the measurements behind both numbers.
+OCR_PROFILE: str = _ocr_profile_from_env()
+
 HOST: str = os.getenv("ACT_HOST", "127.0.0.1")
 if not HOST or HOST != HOST.strip() or any(char.isspace() for char in HOST):
     raise ValueError("ACT_HOST must be a non-empty hostname or IP address")
@@ -109,10 +129,42 @@ CACHE_PATH: Path = _resolve_cache_path(os.getenv("ACT_CACHE_PATH"))
 CACHE_SCHEMA_VERSION: int = 1
 # Bump when output-affecting pipeline implementation changes without a config
 # or dependency version change.
-CACHE_PIPELINE_VERSION: int = 1
+# 2 (2026-12-02): auto-mode merge now ranks cross-reader duplicates by script,
+# drops weak foreign-script regions, and labels kanji-only text on Japanese or
+# Korean pages with the page language.
+# 3 (2026-12-02): auto mode also drops weak letter/digit fragments from a reader
+# that does not own the page's language.
+# 4 (2026-12-02): regions carry an optional `bubble` (the available area around the text).
+# 5 (2026-12-03): translation output length is capped relative to the input, and texts are
+# batched by length.
+# 7 (2026-12-03): lines far apart sideways are no longer grouped by shared height.
+# 6 (2026-12-03): regions are in reading order (panels, vertical columns right to left) and
+# lines within a group are joined in reading order; responses carry `panel` and `layout`.
+CACHE_PIPELINE_VERSION: int = 7
 
 OCR_CONFIDENCE_THRESHOLD: float = 0.15
 OCR_MIN_TEXT_LENGTH: int = 1
+# Auto mode only. Every installed reader runs on the page, and a reader reading
+# the wrong script produces short, low-confidence fragments in a script the page
+# does not use (a Hangul 'ju' on a Chinese page, a kana 'yu' on a Korean one).
+# A region in a script other than the page's dominant language must clear this
+# stricter confidence to be kept. It also gates which regions may vote on the
+# page language. Explicit source languages never use it.
+# Evidence (bundled ja/zh/ko samples, 26 images): the stray foreign-script
+# fragments that survived were a Hangul glyph at 0.38 on a Chinese page and one
+# at 0.31 on a Japanese page. A kana glyph at 0.99 on a Korean page overlapped
+# the correct Hangul line and is handled by duplicate ranking, not by this
+# floor. No bundled sample contains genuine mixed-script text, so 0.5 is a
+# conservative midpoint rather than a fitted value; revisit it if a real
+# mixed-language page is found.
+AUTO_MINORITY_SCRIPT_MIN_CONFIDENCE: float = 0.5
+# Auto mode only. A reader that does not own the page's language (the Korean reader
+# on a Japanese page) emits letter/digit fragments with no script ("KA", "k_- 4",
+# "7044+7"). They are kept only at or above this confidence. Evidence (26 bundled
+# samples): 14 such fragments survived the merge, none above 0.77, against 205
+# correct regions from the owning reader. Punctuation-only text (an ellipsis can be
+# a real silent bubble) is never affected.
+AUTO_FOREIGN_READER_MIN_CONFIDENCE: float = 0.9
 
 
 @dataclass
@@ -135,6 +187,89 @@ class TranslationConfig:
     batch_size: int = 8
     max_length: int = 512
     use_local_models: bool = True
+    # A translation longer than `factor` times its source plus `allowance` tokens is
+    # almost always the model babbling on noise (23 source characters once produced 573
+    # characters and held its whole batch for 90 s). The limit is per batch, from its
+    # longest input; `max_length` stays the hard ceiling.
+    max_new_tokens_factor: float = 3.0
+    max_new_tokens_allowance: int = 16
+
+
+@dataclass(frozen=True)
+class BubbleConfig:
+    """Speech bubble / text area detection (Phase 4.2). See backend/bubbles.py.
+
+    Colour distances are in 8-bit Lab units (L scaled to 0..255). ``enabled`` follows
+    ``ACT_BUBBLE_DETECTION`` (default on); turning it off only removes the extra
+    ``bubble`` field from regions, nothing else changes.
+    """
+
+    enabled: bool = _parse_bool_env("ACT_BUBBLE_DETECTION", True)
+    # Smallest OCR box worth looking around, in pixels.
+    min_box_px: int = 6
+    # Search window: the box grown by max(min_margin_px, factor * its long side). The
+    # factors are tried in order: a fill that reaches the edge of a window is retried
+    # with the next, larger one, and rejected as open only if it still reaches the edge
+    # of the last. (A short word in a big bubble needs a window much bigger than itself.)
+    min_margin_px: int = 40
+    margin_factors: tuple[float, ...] = (1.5, 3.0, 6.0)
+    # The ring just outside the text must be one colour: this share of its pixels within
+    # `ring_tolerance` of its median.
+    # The ring starts this many pixels away from the box: OCR boxes are often a pixel or
+    # two too tight, and a glyph's edge in the ring would read as "not uniform".
+    ring_gap_px: int = 2
+    ring_tolerance: float = 24.0
+    ring_uniformity: float = 0.7
+    min_ring_pixels: int = 20
+    # Flood fill: allowed step between neighbouring pixels (L, then a/b), and the most the
+    # fill may drift from the seed colour overall.
+    flood_l: int = 6
+    flood_ab: int = 8
+    max_color_distance: float = 48.0
+    # Another text box lies in the same bubble when at least this share of the ring around
+    # it was reached by the fill. (The box itself is no test: between dense glyphs the
+    # gaps are blurred to grey and the fill cannot enter them.)
+    neighbor_ring_fraction: float = 0.6
+    # Closing kernel that fills the holes glyphs leave in the fill.
+    close_px: int = 5
+    # A fill more than this many times the text box area leaked into the page.
+    leak_factor: float = 40.0
+    # Share of a search-window edge the fill may touch before it counts as open.
+    edge_touch_fraction: float = 0.05
+    # Share of each strip added to the available rectangle that must be inside the fill.
+    coverage: float = 0.97
+
+
+@dataclass(frozen=True)
+class LayoutConfig:
+    """Panel detection and reading order (Phase 4.3). See backend/layout.py.
+
+    ``enabled`` follows ``ACT_LAYOUT_ANALYSIS`` (default on). Turning it off keeps regions in
+    the previous top-to-bottom order; the reading order *within* a group of lines is a bug fix
+    and is always on.
+    """
+
+    enabled: bool = _parse_bool_env("ACT_LAYOUT_ANALYSIS", True)
+    # The page is analysed at most this many pixels on its long side.
+    max_side_px: int = 800
+    # Share of the short side sampled around the page edge to find the background colour.
+    border_frame: float = 0.03
+    # A pixel is "ink" when it differs from the background by more than this (0-255 grey).
+    ink_delta: int = 40
+    # A row or column with at most this share of ink counts as empty. Real gutters are rarely
+    # perfectly clean: a bubble tail or a speed line crosses them (measured: 1.4% on a sample).
+    empty_fraction: float = 0.03
+    # A gutter is at least this share of the long side thick; a panel at least this share wide
+    # and never smaller than `min_panel_px` in original pixels.
+    min_gutter_fraction: float = 0.008
+    min_panel_fraction: float = 0.08
+    min_panel_px: int = 56
+    # Smaller images (a crop of a caption, a single bubble) are not pages: no panels are looked for.
+    min_page_short_px: int = 360
+    min_page_long_px: int = 500
+    max_depth: int = 8
+    # Boxes' extents are shrunk by this share before looking for gaps between text boxes.
+    box_shrink: float = 0.15
 
 
 @dataclass
@@ -143,4 +278,11 @@ class PipelineConfig:
     translation: TranslationConfig = field(default_factory=TranslationConfig)
     confidence_threshold: float = OCR_CONFIDENCE_THRESHOLD
     text_group_proximity_px: int = 16
+    # Lines are only grouped when the sideways gap between them is at most this many times the
+    # thickness of the thicker line (its height for horizontal text, its width for a vertical
+    # column). Lines in one bubble or caption touch or overlap; artwork noise and separate
+    # bubbles that merely share a height are many line-thicknesses apart. 0 disables the limit.
+    text_group_max_gap_factor: float = 3.0
     use_gpu: bool = False
+    bubbles: BubbleConfig = field(default_factory=BubbleConfig)
+    layout: LayoutConfig = field(default_factory=LayoutConfig)

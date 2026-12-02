@@ -11,6 +11,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sourceLanguage: "auto",
   targetLanguage: "en",
   displayMode: "overlay",
+  // Developer options: shows the debug card and candidate outlines on the page.
+  debugMode: false,
+  // Fast mode: the backend's smaller OCR models. Several times quicker, but it may
+  // miss or alter some characters. Off by default.
+  fastMode: false,
+  // Smart text fitting (Phase 4.1): grow and re-flow translated text so it is readable.
+  // Off keeps the text strictly in the source text's box.
+  smartTypesetting: true,
 });
 
 const SETTING_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
@@ -80,6 +88,18 @@ export async function loadSettings() {
     displayMode: DISPLAY_VALUES.has(stored.displayMode)
       ? stored.displayMode
       : DEFAULT_SETTINGS.displayMode,
+    debugMode:
+      typeof stored.debugMode === "boolean"
+        ? stored.debugMode
+        : DEFAULT_SETTINGS.debugMode,
+    fastMode:
+      typeof stored.fastMode === "boolean"
+        ? stored.fastMode
+        : DEFAULT_SETTINGS.fastMode,
+    smartTypesetting:
+      typeof stored.smartTypesetting === "boolean"
+        ? stored.smartTypesetting
+        : DEFAULT_SETTINGS.smartTypesetting,
   };
 }
 
@@ -94,6 +114,15 @@ export async function saveSetting(key, value) {
   }
   if (key === "showOverlays" && typeof value !== "boolean") {
     throw new Error("Invalid overlay setting.");
+  }
+  if (key === "debugMode" && typeof value !== "boolean") {
+    throw new Error("Invalid developer option.");
+  }
+  if (key === "fastMode" && typeof value !== "boolean") {
+    throw new Error("Invalid fast mode setting.");
+  }
+  if (key === "smartTypesetting" && typeof value !== "boolean") {
+    throw new Error("Invalid text fitting setting.");
   }
   if (key === "backendUrl") {
     validatedValue = normalizeBackendUrl(value);

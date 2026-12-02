@@ -89,6 +89,18 @@ def _paddle_no_download_guard(paddle_ocr_class: type):
     if module is None:
         module = importlib.import_module(paddle_ocr_class.__module__)
     if not hasattr(module, "maybe_download"):
+        installed = _package_version("paddleocr") or ""
+        try:
+            major_version = int(installed.split(".", maxsplit=1)[0])
+        except ValueError:
+            major_version = 0
+        if major_version >= 3:
+            # PaddleOCR 3.x has no maybe_download hook to patch. The benchmark
+            # drives the backend's own OCREngine, which verifies every local model
+            # file before it builds a reader and never downloads, so there is
+            # nothing to guard here.
+            yield
+            return
         raise BenchmarkSetupError(
             "This PaddleOCR build cannot be guarded against model downloads."
         )

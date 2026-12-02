@@ -436,3 +436,214 @@ test("concurrency bookkeeping never exceeds the configured limit", async () => {
   assert.equal(queue.stats().active, 0);
   assert.equal(queue.stats().pending, 0);
 });
+
+// --- Phase 3.7: pause, requeue when the backend is unreachable, counts ----------
+
+const offline = () => Object.assign(new Error("offline"), { kind: "backend-network" });
+const isOffline = (error) => error?.kind === "backend-network" && "offline";
+
+test("an offline failure requeues the image at the front and pauses the queue", async () => {
+  const { events, onEvent } = recorder();
+  const first = {};
+  const second = {};
+  const ran = [];
+  const queue = createTranslationQueue({
+    runTask: async (image) => {
+      ran.push(image);
+      if (image === first && ran.length === 1) throw offline();
+      return { payload: {} };
+    },
+    shouldRequeue: isOffline,
+    onEvent,
+  });
+
+  queue.enqueue(first);
+  queue.enqueue(second);
+  await flush();
+
+  assert.equal(queue.stateOf(first), STATE.QUEUED, "not marked failed");
+  assert.equal(queue.resultOf(first), null);
+  assert.equal(queue.isPaused(), true);
+  assert.equal(queue.pauseReason(), "offline");
+  assert.deepEqual(ran, [first], "the second image must not start while paused");
+  assert.equal(queue.stateOf(second), STATE.QUEUED);
+  assert.ok(events.some((e) => e.event === "requeued" && e.image === first));
+  assert.equal(events.filter((e) => e.event === "paused").length, 1);
+  assert.ok(!events.some((e) => e.event === "failed"));
+});
+
+test("resume runs the requeued image first, then the rest in order", async () => {
+  const first = {};
+  const second = {};
+  const third = {};
+  const ran = [];
+  let outage = true;
+  const queue = createTranslationQueue({
+    runTask: async (image) => {
+      ran.push(image);
+      if (outage) throw offline();
+      return { payload: {} };
+    },
+    shouldRequeue: isOffline,
+  });
+
+  queue.enqueue(first);
+  queue.enqueue(second);
+  queue.enqueue(third);
+  await flush();
+  assert.deepEqual(ran, [first]);
+
+  outage = false;
+  assert.equal(queue.resume(), true);
+  await flush();
+  await flush();
+  await flush();
+
+  assert.deepEqual(ran, [first, first, second, third]);
+  assert.equal(queue.stateOf(first), STATE.SUCCESS);
+  assert.equal(queue.stateOf(second), STATE.SUCCESS);
+  assert.equal(queue.stateOf(third), STATE.SUCCESS);
+  assert.equal(queue.isPaused(), false);
+});
+
+test("a non-offline error still fails the image and does not pause", async () => {
+  const { events, onEvent } = recorder();
+  const image = {};
+  const queue = createTranslationQueue({
+    runTask: async () => {
+      throw Object.assign(new Error("bad"), { kind: "backend-api" });
+    },
+    shouldRequeue: isOffline,
+    onEvent,
+  });
+  queue.enqueue(image);
+  await flush();
+  assert.equal(queue.stateOf(image), STATE.ERROR);
+  assert.equal(queue.isPaused(), false);
+  assert.ok(events.some((e) => e.event === "failed"));
+});
+
+test("shouldRequeue returning true pauses with a generic reason", async () => {
+  const queue = createTranslationQueue({
+    runTask: async () => {
+      throw new Error("x");
+    },
+    shouldRequeue: () => true,
+  });
+  queue.enqueue({});
+  await flush();
+  assert.equal(queue.isPaused(), true);
+  assert.equal(queue.pauseReason(), "requeued");
+});
+
+test("pause and resume are idempotent and report whether anything changed", async () => {
+  const { events, onEvent } = recorder();
+  const queue = createTranslationQueue({ runTask: async () => ({}), onEvent });
+  assert.equal(queue.resume(), false, "resume while running is a no-op");
+  queue.pause("manual");
+  queue.pause("manual");
+  assert.equal(events.filter((e) => e.event === "paused").length, 1);
+  assert.equal(queue.resume(), true);
+  assert.equal(queue.resume(), false);
+  assert.equal(events.filter((e) => e.event === "resumed").length, 1);
+});
+
+test("images enqueued while paused wait until resume", async () => {
+  const image = {};
+  let runs = 0;
+  const queue = createTranslationQueue({
+    runTask: async () => {
+      runs += 1;
+      return {};
+    },
+  });
+  queue.pause();
+  queue.enqueue(image);
+  await flush();
+  assert.equal(runs, 0);
+  assert.equal(queue.stateOf(image), STATE.QUEUED);
+  queue.resume();
+  await flush();
+  assert.equal(runs, 1);
+  assert.equal(queue.stateOf(image), STATE.SUCCESS);
+});
+
+test("reset clears a pause", async () => {
+  const queue = createTranslationQueue({ runTask: async () => ({}) });
+  queue.pause("offline");
+  queue.reset({ keepResults: true });
+  assert.equal(queue.isPaused(), false);
+  assert.equal(queue.pauseReason(), null);
+});
+
+test("a requeue that arrives after reset is ignored", async () => {
+  const image = {};
+  const gate = deferred();
+  const queue = createTranslationQueue({
+    runTask: () => gate.promise,
+    shouldRequeue: isOffline,
+  });
+  queue.enqueue(image);
+  await flush();
+  queue.reset();
+  gate.reject(offline());
+  await flush();
+  assert.equal(queue.isPaused(), false);
+  assert.equal(queue.stateOf(image), STATE.IDLE);
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 0, success: 0, error: 0 });
+});
+
+test("counts follow every state transition", async () => {
+  const a = {};
+  const b = {};
+  const c = {};
+  const gates = new Map([[a, deferred()], [b, deferred()], [c, deferred()]]);
+  const queue = createTranslationQueue({ runTask: (image) => gates.get(image).promise });
+
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 0, success: 0, error: 0 });
+  queue.enqueue(a);
+  queue.enqueue(b);
+  queue.enqueue(c);
+  await flush();
+  assert.deepEqual(queue.counts(), { queued: 2, processing: 1, success: 0, error: 0 });
+
+  gates.get(a).resolve({ payload: {} });
+  await flush();
+  assert.deepEqual(queue.counts(), { queued: 1, processing: 1, success: 1, error: 0 });
+
+  gates.get(b).reject(new Error("bad"));
+  await flush();
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 1, success: 1, error: 1 });
+
+  queue.forget(b);
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 1, success: 1, error: 0 });
+});
+
+test("counts after reset keep results only when asked", async () => {
+  const a = {};
+  const b = {};
+  const gate = deferred();
+  const queue = createTranslationQueue({
+    runTask: (image) => (image === a ? Promise.resolve({ payload: {} }) : gate.promise),
+  });
+  queue.enqueue(a);
+  queue.enqueue(b);
+  await flush();
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 1, success: 1, error: 0 });
+
+  queue.reset({ keepResults: true });
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 0, success: 1, error: 0 });
+
+  queue.reset();
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 0, success: 0, error: 0 });
+});
+
+test("counts never go negative when the same image is forgotten twice", async () => {
+  const image = {};
+  const queue = createTranslationQueue({ runTask: async () => ({}) });
+  queue.enqueue(image);
+  await flush();
+  queue.forget(image);
+  queue.forget(image);
+  assert.deepEqual(queue.counts(), { queued: 0, processing: 0, success: 0, error: 0 });
+});

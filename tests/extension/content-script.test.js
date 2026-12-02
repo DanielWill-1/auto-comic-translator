@@ -373,14 +373,15 @@ test("every translated region gets its own overlay element on the image", async 
     env.overlayRegions().map((element) => element.textContent),
     ["One", "Two", "Three"],
   );
-  assert.deepEqual(
-    env.overlayRegions().map((element) => element.style.left),
-    ["10px", "10px", "10px"],
-  );
-  assert.deepEqual(
-    env.overlayRegions().map((element) => element.style.top),
-    ["10px", "100px", "200px"],
-  );
+  // Smart typesetting may grow a box a little, but it always still covers the source
+  // text, so each box starts at or before the source's top-left corner and is still in
+  // the same order down the page.
+  const elements = env.overlayRegions();
+  const lefts = elements.map((element) => parseFloat(element.style.left));
+  const tops = elements.map((element) => parseFloat(element.style.top));
+  [10, 10, 10].forEach((source, i) => assert.ok(lefts[i] <= source + 1e-6 && lefts[i] > source - 20, `left ${i}`));
+  [10, 100, 200].forEach((source, i) => assert.ok(tops[i] <= source + 1e-6 && tops[i] > source - 20, `top ${i}`));
+  assert.ok(tops[0] < tops[1] && tops[1] < tops[2]);
 });
 
 test("Alt+Click does not duplicate an existing overlay", async () => {

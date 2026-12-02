@@ -1,29 +1,41 @@
 # ==========================
 # Core runtime dependencies for the Auto Comic Translator backend.
+#
+# Runtime: Python 3.13 (3.13.15 verified 2026-12-02), Windows x64.
+# Python 3.14 is NOT supported yet: paddlepaddle publishes no 3.14 wheel.
+# Set up with:
+#   uv python install 3.13
+#   uv venv --python 3.13 .venv
+#   uv pip install -r requirements.txt     (or: pip install -r requirements.txt)
 # ==========================
 
 # Deep learning / transformers
-torch==2.5.1
-transformers==4.46.3
-accelerate==1.1.1
-huggingface_hub==0.26.2
-tokenizers==0.20.3
-sentencepiece==0.2.0
-safetensors==0.4.5
+# torch from PyPI on Windows is the CPU build, which is what the backend uses
+# (TranslationConfig.device == "cpu").
+torch==2.15.0
+transformers==5.25.0
+accelerate==1.16.0
+huggingface_hub==2.5.0
+tokenizers==0.23.3
+sentencepiece==0.2.3
+safetensors==0.8.0
 
-# OCR (production uses PaddleOCR)
-paddleocr==2.9.1
-paddlepaddle==3.0.0
+# OCR (production uses PaddleOCR 3.x; PaddleX is installed as its dependency)
+paddleocr==3.7.0
+paddlepaddle==3.3.1
 
 # Image processing
-opencv-python==4.10.0.84
-Pillow==11.0.0
-numpy==1.26.4
+# Exactly one OpenCV distribution must be installed. PaddleX requires
+# opencv-contrib-python 4.10.0.84, so do not add opencv-python or
+# opencv-python-headless next to it.
+opencv-contrib-python==4.10.0.84
+Pillow==13.0.0
+numpy==2.3.5
 
 # Backend / API
-fastapi==0.115.5
-uvicorn[standard]==0.32.1
-python-multipart==0.0.17
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
 
 # Utils
-requests==2.32.3
+requests==2.34.2

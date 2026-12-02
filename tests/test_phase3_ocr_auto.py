@@ -20,7 +20,6 @@ import backend.ocr as ocr_module
 from backend.ocr import (
     OCREngine,
     OCRSetupError,
-    _paddle_model_directories,
     _paddlex_model_directories,
     is_reader_available,
 )
@@ -98,48 +97,6 @@ def install_fake_paddleocr3(
             ):
                 (directory / filename).write_bytes(b"local model")
     return model_specs, reader_options
-
-
-def install_fake_paddleocr2(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path,
-    *,
-    install_model_files: bool,
-):
-    """Install a fake PaddleOCR 2.x package plus optional local model files."""
-    module_name = "fake_paddleocr2_module"
-    paddle_module = ModuleType(module_name)
-    paddle_module.BASE_DIR = str(tmp_path)
-    paddle_module.DEFAULT_OCR_MODEL_VERSION = "test-version"
-    paddle_module.parse_lang = lambda language: (language, "ml")
-    paddle_module.get_model_config = lambda _kind, _version, model_type, language: {
-        "url": f"https://example.invalid/{model_type}-{language}.tar"
-    }
-    downloads: list[tuple] = []
-
-    def original_downloader(model_directory, url):
-        downloads.append((model_directory, url))
-
-    paddle_module.maybe_download = original_downloader
-    reader_options: list[tuple] = []
-
-    class FakePaddleOCR:
-        def __init__(self, *, lang, use_gpu, show_log):
-            reader_options.append((lang, use_gpu, show_log))
-
-    FakePaddleOCR.__module__ = module_name
-    paddle_package = ModuleType("paddleocr")
-    paddle_package.PaddleOCR = FakePaddleOCR
-    monkeypatch.setitem(sys.modules, module_name, paddle_module)
-    monkeypatch.setitem(sys.modules, "paddleocr", paddle_package)
-
-    directories = _paddle_model_directories(paddle_module, "japan")
-    if install_model_files:
-        for directory in directories:
-            directory.mkdir(parents=True, exist_ok=True)
-            for filename in ("inference.pdmodel", "inference.pdiparams"):
-                (directory / filename).write_bytes(b"local model")
-    return paddle_module, original_downloader, downloads, reader_options
 
 
 def test_auto_uses_available_readers_and_skips_missing_ones(monkeypatch):
@@ -347,18 +304,6 @@ def test_reader_availability_is_filesystem_only(monkeypatch, tmp_path):
     assert reader_options == []
 
 
-def test_paddleocr2_availability_check_does_not_download(monkeypatch, tmp_path):
-    module, original, downloads, reader_options = install_fake_paddleocr2(
-        monkeypatch, tmp_path, install_model_files=True
-    )
-
-    assert is_reader_available("ja") is True
-    assert is_reader_available("ko") is False
-    assert downloads == []
-    assert reader_options == []
-    assert module.maybe_download is original
-
-
 def test_auto_runs_only_the_installed_readers(monkeypatch, tmp_path):
     _, reader_options = install_fake_paddleocr3(
         monkeypatch, tmp_path, install_model_files=True
@@ -486,3 +431,4 @@ def test_ready_reports_the_available_ocr_languages(monkeypatch):
 
     assert response.status_code in {200, 503}
     assert response.json()["ocr_languages"] == ["ja"]
+    assert response.json()["ocr_profile"] == "accurate"

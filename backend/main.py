@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+import backend.config as _backend_config
 from backend.config import (
     API_VERSION,
     CACHE_ENABLED,
@@ -45,7 +46,13 @@ from backend.full_pipeline import (
     FullPipelineResult,
     full_pipeline_result_to_dict,
 )
-from backend.ocr import OCREngine, OCRResponse, OCRSetupError, is_reader_available
+from backend.ocr import (
+    OCREngine,
+    OCRResponse,
+    OCRSetupError,
+    is_reader_available,
+    use_ocr_profile,
+)
 from backend.pipeline import OCRPipeline
 from backend.utils import (
     ImageValidationError,
@@ -94,6 +101,24 @@ def _validate_source_language(source_language: str) -> None:
             f"Unsupported source_language '{source_language}'. "
             f"Supported: {sorted(VALID_SOURCE_LANGUAGES)}",
         )
+
+
+def _resolve_ocr_profile(requested: str | None) -> str:
+    """The OCR profile for this request: the server default unless one is asked for.
+
+    An empty value means "use the default", so a client can always send the field.
+    """
+    if requested is None or requested.strip() == "":
+        return _backend_config.OCR_PROFILE
+    profile = requested.strip().lower()
+    if profile not in _backend_config.OCR_PROFILES:
+        raise _request_error(
+            400,
+            "UNSUPPORTED_OCR_PROFILE",
+            f"Unsupported ocr_profile '{requested[:40]}'. "
+            f"Supported: {list(_backend_config.OCR_PROFILES)}",
+        )
+    return profile
 
 
 def _validate_target_language(target_language: str) -> None:
@@ -422,6 +447,11 @@ def _available_ocr_languages() -> list[str]:
     ]
 
 
+def _available_languages_by_profile() -> dict[str, list[str]]:
+    engine = getattr(_ocr_pipeline, "_ocr", None) if _ocr_pipeline else None
+    return (engine or OCREngine()).available_languages_by_profile()
+
+
 def _translation_ready() -> bool:
     if importlib.util.find_spec("transformers") is None:
         return False
@@ -470,6 +500,11 @@ async def ready() -> JSONResponse:
             "translation_ready": translation_ready,
             # Additive diagnostic: the readers `source_language=auto` will use.
             "ocr_languages": _available_ocr_languages(),
+            # Additive diagnostic: which local OCR model set is configured.
+            "ocr_profile": _backend_config.OCR_PROFILE,
+            # Additive diagnostic: installed languages per profile, so a client can
+            # offer "fast" only when its models are present.
+            "ocr_profiles": _available_languages_by_profile(),
         },
     )
 
@@ -593,12 +628,15 @@ async def ocr_endpoint(
     image: Annotated[UploadFile, File(...)],
     source_language: Annotated[str, Form()] = "auto",
     group_text: Annotated[bool, Form()] = True,
+    ocr_profile: Annotated[str | None, Form()] = None,
 ) -> dict:
     _validate_source_language(source_language)
+    profile = _resolve_ocr_profile(ocr_profile)
     _, nd = await _read_image_upload(image)
-    response, _ = await _run_limited_inference(
-        _run_ocr_request, nd, source_language, group_text
-    )
+    with use_ocr_profile(profile):
+        response, _ = await _run_limited_inference(
+            _run_ocr_request, nd, source_language, group_text
+        )
     logger.info(
         "request_id=%s endpoint=ocr regions=%d",
         request.state.request_id,
@@ -613,11 +651,13 @@ async def translate_endpoint(
     image: Annotated[UploadFile, File(...)],
     source_language: Annotated[str, Form()] = "auto",
     target_language: Annotated[str, Form()] = "en",
+    ocr_profile: Annotated[str | None, Form()] = None,
 ) -> dict:
     request_started = time.perf_counter()
     validation_started = time.perf_counter()
     _validate_source_language(source_language)
     _validate_target_language(target_language)
+    profile = _resolve_ocr_profile(ocr_profile)
     image_bytes, nd = await _read_image_upload(image)
     validation_time_ms = (time.perf_counter() - validation_started) * 1000
     inference_wait_ms = 0.0
@@ -636,7 +676,9 @@ async def translate_endpoint(
     if _translation_cache.enabled:
         schema_version = CACHE_SCHEMA_VERSION
         fingerprint = processing_config_fingerprint(
-            PipelineConfig(use_gpu=False), schema_version=schema_version
+            PipelineConfig(use_gpu=False),
+            schema_version=schema_version,
+            ocr_profile=profile,
         )
         identity = build_cache_identity(
             image_bytes,
@@ -655,14 +697,15 @@ async def translate_endpoint(
                 lookup_time_ms=lookup_time_ms,
             )
         else:
-            outcome, inference_wait_ms = await _run_limited_inference(
-                _run_translation_with_cache,
-                nd,
-                source_language,
-                target_language,
-                identity,
-                lookup_time_ms,
-            )
+            with use_ocr_profile(profile):
+                outcome, inference_wait_ms = await _run_limited_inference(
+                    _run_translation_with_cache,
+                    nd,
+                    source_language,
+                    target_language,
+                    identity,
+                    lookup_time_ms,
+                )
         result = outcome.result
         cache_hit = outcome.cache_hit
         cache_lookup_time_ms = outcome.lookup_time_ms
@@ -673,9 +716,10 @@ async def translate_endpoint(
             result = _zero_inference_timings(result)
         region_count = result["num_regions"]
     else:
-        pipeline_result, inference_wait_ms = await _run_limited_inference(
-            _run_translation_request, nd, source_language, target_language
-        )
+        with use_ocr_profile(profile):
+            pipeline_result, inference_wait_ms = await _run_limited_inference(
+                _run_translation_request, nd, source_language, target_language
+            )
         serialization_started = time.perf_counter()
         result = full_pipeline_result_to_dict(pipeline_result)
         serialization_time_ms = (

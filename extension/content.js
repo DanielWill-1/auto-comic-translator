@@ -1,4 +1,13 @@
 (() => {
+  // The popup injects these scripts into an already-open tab when a site is enabled
+  // or its image servers are updated, and the page may already be running them
+  // (a registered script, or an earlier injection). A second copy would add a second
+  // set of observers and listeners and send every image twice, so a page runs one.
+  if (globalThis.__actContentScriptActive === true) {
+    return;
+  }
+  globalThis.__actContentScriptActive = true;
+
   const CANDIDATE_ATTRIBUTE = "data-act-comic-candidate";
   // Phase 3.4: keep a single in-flight request. The local backend already
   // bounds its own OCR/translation inference, so the extension must not open
@@ -7,6 +16,13 @@
   // Queue images shortly before they become visible so translation can start
   // ahead of the user's scroll position without translating the whole page.
   const LAZY_ROOT_MARGIN = "800px 0px";
+  // Phase 3.7: while the backend is unreachable the queue pauses and polls its
+  // health with exponential backoff. The delay only resets after a translation
+  // actually completes, so a backend that answers /health but still cannot
+  // translate cannot cause a tight retry loop.
+  const RECOVERY_MIN_MS = 2000;
+  const RECOVERY_MAX_MS = 30000;
+  const EMPTY_COUNTS = Object.freeze({ queued: 0, processing: 0, success: 0, error: 0 });
   // Queue state -> existing development outline attribute used by content.css.
   const IMAGE_STATE_ATTRIBUTES = Object.freeze({
     queued: "queued",
@@ -20,12 +36,16 @@
   const lazyObserverApi = globalThis.ACTLazyObserver;
   const overlayRendererApi = globalThis.ACTOverlayRenderer;
   const feedApi = globalThis.ACTTranslationFeed;
+  const errorInfoApi = globalThis.ACTErrorInfo;
+  const statusBadgeApi = globalThis.ACTStatusBadge;
   if (
     !detector ||
     !queueApi ||
     !lazyObserverApi ||
     !overlayRendererApi ||
-    !feedApi
+    !feedApi ||
+    !errorInfoApi ||
+    !statusBadgeApi
   ) {
     return;
   }
@@ -40,6 +60,13 @@
   let translationQueue = null;
   let overlayRenderer = null;
   let translationFeed = null;
+  let statusBadges = null;
+  let debugMode = false;
+  let fastMode = false;
+  let smartTypesetting = true;
+  let recoveryTimer = null;
+  let recoveryDelay = RECOVERY_MIN_MS;
+  let recoveredWithoutProgress = false;
   let processedImages = new WeakSet();
   const pendingLoadHandlers = new WeakMap();
   const debugCards = new WeakMap();
@@ -77,6 +104,7 @@
   function ensureOverlayRenderer() {
     if (!overlayRenderer) {
       overlayRenderer = overlayRendererApi.createOverlayRenderer({
+        smart: smartTypesetting,
         onEvent: (event, detail) => {
           console.info(`[ACT] overlay ${event}`, {
             regionCount: detail.regionCount ?? null,
@@ -92,6 +120,101 @@
       return;
     }
     ensureOverlayRenderer().render(image, result.payload);
+  }
+
+  function ensureBadges() {
+    if (!statusBadges) {
+      statusBadges = statusBadgeApi.createStatusBadges({
+        onRetry: requestManualTranslation,
+      });
+    }
+    return statusBadges;
+  }
+
+  function describeError(error) {
+    return errorInfoApi.describeError(error, { sourceLanguage });
+  }
+
+  function showWaitingBadge(image) {
+    ensureBadges().show(image, {
+      kind: "paused",
+      title: "Waiting for backend",
+      message: "Translation resumes by itself.",
+    });
+  }
+
+  // An explicit request (Alt+Click or the badge's Retry button). It also lifts a
+  // pause: the user asked for this image now, and if the backend is still down
+  // the attempt simply pauses the queue again.
+  function requestManualTranslation(image) {
+    if (!enabled || !translationQueue) {
+      return;
+    }
+    translationQueue.enqueue(image, { manual: true });
+    translationQueue.resume();
+  }
+
+  function clearRecoveryTimer() {
+    if (recoveryTimer !== null) {
+      clearTimeout(recoveryTimer);
+      recoveryTimer = null;
+    }
+  }
+
+  async function pingBackend() {
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: "ACT_CHECK_BACKEND",
+        backendUrl,
+      });
+      return response?.ok === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function scheduleRecovery() {
+    clearRecoveryTimer();
+    recoveryTimer = setTimeout(checkRecovery, recoveryDelay);
+  }
+
+  async function checkRecovery() {
+    recoveryTimer = null;
+    if (!enabled || !translationQueue?.isPaused()) {
+      return;
+    }
+    const online = await pingBackend();
+    if (!enabled || !translationQueue?.isPaused()) {
+      return;
+    }
+    if (online) {
+      translationQueue.resume();
+    } else {
+      recoveryDelay = Math.min(recoveryDelay * 2, RECOVERY_MAX_MS);
+      scheduleRecovery();
+    }
+  }
+
+  function handleQueuePaused(reason) {
+    for (const image of translationQueue?.pendingImages() ?? []) {
+      showWaitingBadge(image);
+    }
+    if (reason !== "offline") {
+      return;
+    }
+    if (recoveredWithoutProgress) {
+      // We resumed but the very next attempt failed offline again.
+      recoveryDelay = Math.min(recoveryDelay * 2, RECOVERY_MAX_MS);
+    }
+    scheduleRecovery();
+  }
+
+  function handleQueueResumed() {
+    clearRecoveryTimer();
+    recoveredWithoutProgress = true;
+    for (const image of translationQueue?.pendingImages() ?? []) {
+      statusBadges?.hide(image);
+    }
   }
 
   function ensureFeed() {
@@ -146,6 +269,7 @@
   // page: queued work, overlay layer, feed entry, resize observation, mark.
   function releaseImage(image) {
     cancelImage(image);
+    statusBadges?.hide(image);
     overlayRenderer?.remove(image);
     translationFeed?.remove(image);
     lazyObserver?.unobserve(image);
@@ -187,6 +311,11 @@
   }
 
   function updateDebugCard(image, state, lines, mode = "manual") {
+    // The development card is opt-in (Developer options in the popup). It changes
+    // the page layout, so normal users never see it.
+    if (!debugMode) {
+      return;
+    }
     const card = createDebugCard(image);
     card.dataset.state = state;
     card.dataset.mode = mode;
@@ -307,6 +436,69 @@
     status?.setAttribute("data-state", "error");
   }
 
+  // An image on another origin (a CDN) cannot be read by the page's own fetch, so
+  // the worker reads it. The worker only does that for an image server the user
+  // enabled this site with, and sends no cookies.
+  function isCrossOrigin(imageSource) {
+    const pageOrigin = globalThis.location?.origin;
+    if (!pageOrigin) {
+      return false;
+    }
+    try {
+      const url = new URL(imageSource, pageOrigin);
+      return (url.protocol === "http:" || url.protocol === "https:") && url.origin !== pageOrigin;
+    } catch {
+      return false;
+    }
+  }
+
+  async function fetchImageViaWorker(imageSource, signal) {
+    let reply;
+    try {
+      reply = await chrome.runtime.sendMessage({
+        type: "ACT_FETCH_IMAGE",
+        url: new URL(imageSource, globalThis.location.origin).href,
+      });
+    } catch {
+      reply = null;
+    }
+    if (signal.aborted) {
+      throw new translationApi.TranslationError(
+        "cancelled",
+        "Image fetch was cancelled.",
+      );
+    }
+    if (reply?.ok === true && typeof reply.imageBase64 === "string") {
+      let binary;
+      try {
+        binary = atob(reply.imageBase64);
+      } catch {
+        binary = "";
+      }
+      if (binary.length > 0) {
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+          bytes[index] = binary.charCodeAt(index);
+        }
+        return new Blob([bytes], {
+          type: typeof reply.imageType === "string" ? reply.imageType : "image/png",
+        });
+      }
+    }
+    if (reply?.reason === "permission" || reply?.reason === "forbidden") {
+      throw new translationApi.TranslationError(
+        "image-origin",
+        "This image's server has not been allowed for this site.",
+      );
+    }
+    throw new translationApi.TranslationError(
+      "image-fetch",
+      reply?.reason === "size"
+        ? "The image is larger than the 20 MiB limit."
+        : "The image could not be read.",
+    );
+  }
+
   async function fetchImageBlob(image, signal) {
     const imageSource = image.currentSrc || image.src;
     if (!imageSource) {
@@ -314,6 +506,9 @@
         "image-fetch",
         "The selected image has no source URL.",
       );
+    }
+    if (isCrossOrigin(imageSource)) {
+      return fetchImageViaWorker(imageSource, signal);
     }
 
     let blob;
@@ -388,6 +583,8 @@
         imageBlob,
         sourceLanguage,
         targetLanguage: "en",
+        // Sent explicitly so the popup's switch, not the server's default, decides.
+        ocrProfile: fastMode ? "fast" : "accurate",
         backendUrl,
         signal: request.controller.signal,
       });
@@ -419,15 +616,49 @@
   // Phase 3.4 queue/observer logging. Never logs image bytes, OCR text, or
   // translated dialogue; request IDs are logged where already available.
   function handleQueueEvent(event, detail) {
+    if (event === "paused") {
+      handleQueuePaused(detail.reason);
+      console.info("[ACT] translation queue paused", { reason: detail.reason });
+      return;
+    }
+    if (event === "resumed") {
+      handleQueueResumed();
+      console.info("[ACT] translation queue resumed");
+      return;
+    }
+
     const image = detail.image;
     if (!image) {
       return;
     }
     applyImageState(image, detail.state);
 
+    if (event === "queued" && translationQueue?.isPaused()) {
+      showWaitingBadge(image);
+    } else if (event === "processing") {
+      ensureBadges().show(image, { kind: "processing", title: "Translating…" });
+    } else if (event === "requeued") {
+      showWaitingBadge(image);
+      console.info("[ACT] lazy translation requeued", { kind: detail.error?.kind });
+      return;
+    } else if (event === "skipped") {
+      statusBadges?.hide(image);
+    }
+
     if (event === "failed") {
+      const info = describeError(detail.error);
+      ensureBadges().show(image, {
+        kind: "failed",
+        title: info.title,
+        message: info.message,
+        retryable: info.retryable,
+      });
       showTranslationError(image, detail.error);
+      // The feed keeps a compact placeholder so reading order stays intact; it
+      // never shows backend error text.
+      ensureFeed().updateFailed(image, detail.error);
       console.warn("[ACT] lazy translation failed", {
+        category: info.category,
         kind: detail.error?.kind || "unknown",
         requestId: detail.error?.requestId || null,
       });
@@ -448,14 +679,14 @@
     }
 
     if (event === "completed") {
+      recoveredWithoutProgress = false;
+      recoveryDelay = RECOVERY_MIN_MS;
+      statusBadges?.hide(image);
+      if (detail.result?.payload?.regions?.length === 0) {
+        ensureBadges().show(image, { kind: "empty", title: "No text found" });
+      }
       showOverlayFor(image, detail.result);
       publishToFeed(image, detail.result);
-    }
-
-    if (event === "failed") {
-      // The feed keeps a compact placeholder so reading order stays intact; it
-      // never shows backend error text.
-      translationFeed?.updateFailed(image, detail.error);
     }
 
     console.info(`[ACT] lazy translation ${event}`, {
@@ -472,7 +703,12 @@
         processedImages.has(image) &&
         image.getAttribute(CANDIDATE_ATTRIBUTE) === "true" &&
         image.naturalWidth > 0 &&
-        image.naturalHeight > 0,
+        image.naturalHeight > 0 &&
+        // An image hidden after discovery (a collapsed tab, a closed reader pane)
+        // must not spend a backend request. It is queued again when it shows up
+        // near the viewport, because the lazy observer fires when it becomes
+        // visible.
+        imageIsVisible(image),
     );
   }
 
@@ -509,7 +745,7 @@
     // Alt+Click reuses the Phase 3.4 queue so an already translated image is
     // re-shown, an in-flight image is not duplicated, and an errored image can
     // be retried explicitly.
-    translationQueue?.enqueue(image, { manual: true });
+    requestManualTranslation(image);
   }
 
   function imageIsVisible(image) {
@@ -671,6 +907,8 @@
       maxConcurrent: MAX_CONCURRENT_TRANSLATIONS,
       runTask: translateCandidate,
       isEligible: isEligibleForTranslation,
+      // An unreachable backend pauses the queue instead of failing every image.
+      shouldRequeue: (error) => describeError(error).offline && "offline",
       onEvent: handleQueueEvent,
     });
     lazyObserver = lazyObserverApi.createLazyObserver({
@@ -700,6 +938,10 @@
     // that already succeeded; overlays are removed immediately and restored
     // from those results when the translator is enabled again.
     translationQueue?.reset({ keepResults: true });
+    clearRecoveryTimer();
+    recoveryDelay = RECOVERY_MIN_MS;
+    recoveredWithoutProgress = false;
+    statusBadges?.removeAll();
     overlayRenderer?.removeAll();
     // Nothing of the reading UI stays on the page while the translator is off.
     translationFeed?.destroy();
@@ -736,15 +978,51 @@
     }
   }
 
+  function setDebugMode(value) {
+    debugMode = value === true;
+    const root = document.documentElement;
+    if (debugMode) {
+      root?.setAttribute("data-act-debug", "true");
+      return;
+    }
+    root?.removeAttribute("data-act-debug");
+    document
+      .querySelectorAll('[data-act-debug-ui="true"]')
+      .forEach((card) => card.remove());
+  }
+
+  // The popup asks for a snapshot of this page's queue.
+  chrome.runtime.onMessage?.addListener?.((message, sender, sendResponse) => {
+    if (
+      message?.type !== "ACT_GET_PAGE_STATUS" ||
+      sender?.id !== chrome.runtime.id
+    ) {
+      return false;
+    }
+    sendResponse({
+      ok: true,
+      enabled,
+      paused: translationQueue?.isPaused() === true,
+      counts: translationQueue?.counts() ?? { ...EMPTY_COUNTS },
+    });
+    return false;
+  });
+
   let settingsRevision = 0;
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") {
       return;
     }
     if (
-      !["enabled", "sourceLanguage", "backendUrl", "showOverlays"].some((key) =>
-        Object.hasOwn(changes, key),
-      )
+      ![
+        "enabled",
+        "sourceLanguage",
+        "backendUrl",
+        "showOverlays",
+        "debugMode",
+        "fastMode",
+        "smartTypesetting",
+      ].some((key) => Object.hasOwn(changes, key))
     ) {
       return;
     }
@@ -754,6 +1032,19 @@
     }
     if (Object.hasOwn(changes, "showOverlays")) {
       setShowOverlays(changes.showOverlays.newValue);
+    }
+    if (Object.hasOwn(changes, "debugMode")) {
+      setDebugMode(changes.debugMode.newValue);
+    }
+    if (Object.hasOwn(changes, "smartTypesetting")) {
+      // Redraws the overlays already on screen from their stored results.
+      smartTypesetting = changes.smartTypesetting.newValue !== false;
+      overlayRenderer?.setSmartTypesetting(smartTypesetting);
+    }
+    if (Object.hasOwn(changes, "fastMode")) {
+      // Applies to images translated from now on; finished translations are
+      // still valid translations, so nothing is invalidated.
+      fastMode = changes.fastMode.newValue === true;
     }
     if (Object.hasOwn(changes, "sourceLanguage")) {
       const value = changes.sourceLanguage.newValue;
@@ -782,11 +1073,17 @@
       showOverlays: true,
       sourceLanguage: "auto",
       backendUrl: "http://127.0.0.1:8000",
+      debugMode: false,
+      fastMode: false,
+      smartTypesetting: true,
     })
     .then((settings) => {
       if (initialRevision === settingsRevision) {
+        smartTypesetting = settings.smartTypesetting !== false;
         sourceLanguage = settings.sourceLanguage || "auto";
         backendUrl = settings.backendUrl || "http://127.0.0.1:8000";
+        fastMode = settings.fastMode === true;
+        setDebugMode(settings.debugMode);
         setShowOverlays(settings.showOverlays);
         setEnabled(settings.enabled);
       }

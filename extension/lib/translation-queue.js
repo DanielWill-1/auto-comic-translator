@@ -10,7 +10,12 @@
  *
  * A successfully translated image is terminal for the page session. An errored
  * image is terminal for automatic queueing (no retry storm) but can be retried
- * by an explicit manual trigger (Alt+Click).
+ * by an explicit manual trigger (Alt+Click or a Retry button).
+ *
+ * Phase 3.7: when `shouldRequeue(error)` is truthy (the backend is unreachable)
+ * the image is NOT marked failed. It goes back to the front of the queue and the
+ * queue pauses, so one outage does not turn every following image into a failure.
+ * The caller resumes the queue once the backend answers again.
  */
 (() => {
   const STATE = Object.freeze({
@@ -32,6 +37,7 @@
     maxConcurrent = DEFAULT_MAX_CONCURRENT,
     runTask,
     isEligible = () => true,
+    shouldRequeue = () => false,
     onEvent = () => {},
   } = {}) {
     if (typeof runTask !== "function") {
@@ -50,6 +56,9 @@
     let inFlight = new Set();
     let active = 0;
     let generation = 0;
+    let paused = false;
+    let pauseReason = null;
+    let tally = { queued: 0, processing: 0, success: 0, error: 0 };
 
     function stateOf(image) {
       return states.get(image) || STATE.IDLE;
@@ -60,10 +69,15 @@
     }
 
     function setState(image, state) {
+      const previous = states.get(image);
+      if (previous && previous in tally) {
+        tally[previous] -= 1;
+      }
       if (state === STATE.IDLE) {
         states.delete(image);
       } else {
         states.set(image, state);
+        tally[state] += 1;
       }
     }
 
@@ -118,7 +132,7 @@
     }
 
     function pump() {
-      while (active < limit && pending.length > 0) {
+      while (!paused && active < limit && pending.length > 0) {
         const image = pending.shift();
         if (!isEligible(image)) {
           // The image was removed or changed while it waited. Skip it cleanly
@@ -161,6 +175,16 @@
             if (gen !== generation || epochs.get(image) !== epoch) {
               return;
             }
+            const requeueReason = shouldRequeue(error);
+            if (requeueReason) {
+              // The backend is unreachable: keep the image first in line and stop
+              // pulling more work until the caller resumes the queue.
+              setState(image, STATE.QUEUED);
+              pending.unshift(image);
+              notify("requeued", image, { state: STATE.QUEUED, error });
+              pause(typeof requeueReason === "string" ? requeueReason : "requeued");
+              return;
+            }
             inFlight.delete(image);
             results.set(image, { status: STATE.ERROR, error });
             setState(image, STATE.ERROR);
@@ -174,6 +198,26 @@
           active = Math.max(0, active - 1);
           pump();
         });
+    }
+
+    function pause(reason = "paused") {
+      const changed = !paused;
+      paused = true;
+      pauseReason = reason;
+      if (changed) {
+        onEvent("paused", { image: null, manual: false, reason });
+      }
+    }
+
+    function resume() {
+      if (!paused) {
+        return false;
+      }
+      paused = false;
+      pauseReason = null;
+      onEvent("resumed", { image: null, manual: false });
+      pump();
+      return true;
     }
 
     function cancel(image) {
@@ -194,7 +238,7 @@
       pending = pending.filter((entry) => entry !== image);
       inFlight.delete(image);
       bumpEpoch(image);
-      states.delete(image);
+      setState(image, STATE.IDLE);
       results.delete(image);
     }
 
@@ -209,7 +253,7 @@
       pending = [];
       if (keepResults) {
         for (const image of inFlight) {
-          states.delete(image);
+          setState(image, STATE.IDLE);
         }
         manualFlags = new WeakMap();
       } else {
@@ -217,13 +261,21 @@
         results = new WeakMap();
         epochs = new WeakMap();
         manualFlags = new WeakMap();
+        tally = { queued: 0, processing: 0, success: 0, error: 0 };
       }
       inFlight = new Set();
       active = 0;
+      paused = false;
+      pauseReason = null;
     }
 
     function stats() {
       return { active, pending: pending.length, maxConcurrent: limit };
+    }
+
+    // Images per state. Counts only images the queue currently knows about.
+    function counts() {
+      return { ...tally };
     }
 
     return Object.freeze({
@@ -234,9 +286,15 @@
       cancel,
       forget,
       reset,
+      pause,
+      resume,
+      pendingImages: () => [...pending],
+      isPaused: () => paused,
+      pauseReason: () => pauseReason,
       stateOf,
       resultOf,
       stats,
+      counts,
     });
   }
 

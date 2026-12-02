@@ -32,11 +32,38 @@
         </button>
       </section>
 
+      <section class="site-card" aria-labelledby="site-heading">
+        <h2 id="site-heading">This site</h2>
+        <p id="site-text" class="site-text" role="status" aria-live="polite">Checking…</p>
+        <div class="site-actions">
+          <button id="site-toggle" class="text-button" type="button" hidden></button>
+          <button id="site-update" class="text-button" type="button" hidden>
+            Update image servers
+          </button>
+        </div>
+        <p id="site-hint" class="field-hint" hidden>
+          Your browser will ask to let this extension read this site, and the image
+          servers its comic pages come from. Nothing runs on a site until you allow it.
+        </p>
+        <p id="site-error" class="field-error" aria-live="polite"></p>
+        <details class="enabled-sites">
+          <summary>Enabled sites (<span id="site-count">0</span>)</summary>
+          <ul id="site-list" class="site-list"></ul>
+        </details>
+      </section>
+
+      <section class="page-card" aria-labelledby="page-status-heading">
+        <h2 id="page-status-heading">This page</h2>
+        <p id="page-status-text" class="page-status-text" role="status" aria-live="polite" data-tone="idle">
+          Checking…
+        </p>
+      </section>
+
       <section class="settings-section" aria-label="Translation settings">
         <div class="setting-row toggle-row">
           <div class="setting-copy">
             <label for="enabled">Translator</label>
-            <p>Outlined comic images translate as they near the viewport. Alt+Click one to translate it manually.</p>
+            <p>Comic images translate as they near the viewport. Alt+Click one to translate it manually.</p>
           </div>
           <label class="switch" aria-label="Enable translator preference">
             <input id="enabled" type="checkbox">
@@ -46,7 +73,8 @@
 
         <div class="field-row">
           <label for="source-language">Source language</label>
-          <select id="source-language"></select>
+          <select id="source-language" aria-describedby="language-note"></select>
+          <p id="language-note" class="field-hint" aria-live="polite"></p>
         </div>
 
         <div class="field-row target-row">
@@ -65,6 +93,29 @@
 
         <div class="setting-row toggle-row">
           <div class="setting-copy">
+            <label for="smart-typesetting">Fit text to the page</label>
+            <p>Grows and re-flows the English so it is readable instead of squeezing it into the original text box. Turn off to keep it strictly in that box.</p>
+          </div>
+          <label class="switch" aria-label="Fit text to the page">
+            <input id="smart-typesetting" type="checkbox">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="setting-row toggle-row">
+          <div class="setting-copy">
+            <label for="fast-mode">Fast mode</label>
+            <p>Several times quicker, but it can miss or change some characters. Applies to images translated from now on.</p>
+            <p id="fast-mode-note" class="field-hint" aria-live="polite"></p>
+          </div>
+          <label class="switch" aria-label="Fast mode">
+            <input id="fast-mode" type="checkbox" aria-describedby="fast-mode-note">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="setting-row toggle-row">
+          <div class="setting-copy">
             <label for="show-overlays">Show translations on image</label>
             <p>Draw translated text over the comic as you read.</p>
           </div>
@@ -74,6 +125,20 @@
           </label>
         </div>
       </section>
+
+      <details class="developer-section">
+        <summary>Developer options</summary>
+        <div class="setting-row toggle-row">
+          <div class="setting-copy">
+            <label for="debug-mode">Developer mode</label>
+            <p>Outline detected comic images and show a debug card under each one. This changes the page layout.</p>
+          </div>
+          <label class="switch" aria-label="Developer mode">
+            <input id="debug-mode" type="checkbox">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+      </details>
 
       <form id="backend-form" class="backend-section" novalidate>
         <label for="backend-url">Backend URL</label>

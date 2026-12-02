@@ -96,3 +96,72 @@ export async function checkHealth(
     clearTimeout(timeoutId);
   }
 }
+
+const KNOWN_OCR_LANGUAGES = new Set(["ko", "ja", "zh", "zh-Hant"]);
+
+/*
+ * Which OCR languages the backend can serve, from `GET /ready`.
+ *
+ * `/ready` answers 503 until every OCR reader has been initialized, but still
+ * includes `ocr_languages`, so the body is read whatever the status. Anything
+ * unexpected yields `ocrLanguages: null` ("unknown") rather than a guess, and the
+ * caller disables nothing in that case.
+ */
+export async function fetchReadiness(baseUrl, timeoutMs = HEALTH_TIMEOUT_MS) {
+  const unknown = { ocrLanguages: null, ocrProfile: null, ocrProfiles: null };
+  let normalizedUrl;
+  try {
+    normalizedUrl = normalizeBackendUrl(baseUrl);
+  } catch {
+    return unknown;
+  }
+  if (!isPermittedDefaultBackend(normalizedUrl)) {
+    return unknown;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${normalizedUrl}/ready`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+      cache: "no-store",
+      redirect: "error",
+    });
+    const payload = await response.json();
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      Array.isArray(payload) ||
+      payload.api_version !== API_VERSION ||
+      !Array.isArray(payload.ocr_languages)
+    ) {
+      return unknown;
+    }
+    const knownLanguages = (list) =>
+      list.filter(
+        (language) => typeof language === "string" && KNOWN_OCR_LANGUAGES.has(language),
+      );
+    // Installed languages per profile; null when an older backend does not say.
+    let ocrProfiles = null;
+    const reported = payload.ocr_profiles;
+    if (reported && typeof reported === "object" && !Array.isArray(reported)) {
+      ocrProfiles = {};
+      for (const profile of ["accurate", "fast"]) {
+        ocrProfiles[profile] = Array.isArray(reported[profile])
+          ? knownLanguages(reported[profile])
+          : null;
+      }
+    }
+    return {
+      ocrLanguages: knownLanguages(payload.ocr_languages),
+      ocrProfile: typeof payload.ocr_profile === "string" ? payload.ocr_profile : null,
+      ocrProfiles,
+    };
+  } catch {
+    return unknown;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}

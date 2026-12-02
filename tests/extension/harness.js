@@ -275,6 +275,10 @@ class FakeElement {
     return event;
   }
 
+  focus() {
+    this.ownerDocument.activeElement = this;
+  }
+
   querySelectorAll(selector) {
     return descendants(this).filter((element) =>
       matchesSelector(element, selector),
@@ -306,9 +310,9 @@ class FakeElement {
 
   getComputedStyle() {
     return {
-      display: "block",
-      visibility: "visible",
-      opacity: "1",
+      display: this.style?.display || "block",
+      visibility: this.style?.visibility || "visible",
+      opacity: this.style?.opacity ?? "1",
       contentVisibility: "visible",
       objectFit: this.style?.objectFit || "fill",
     };
@@ -321,6 +325,7 @@ class FakeDocument {
     this.body = new FakeElement("body", this);
     this.documentElement.append(this.body);
     this.listeners = new Map();
+    this.activeElement = null;
   }
 
   get images() {
@@ -484,16 +489,42 @@ function createEnvironment(options = {}) {
   const scrollCalls = [];
 
   class TranslationError extends Error {
-    constructor(kind, message, requestId = null) {
+    constructor(kind, message, requestId = null, details = {}) {
       super(message);
       this.name = "TranslationError";
       this.kind = kind;
       this.requestId = requestId;
+      this.status = Number.isInteger(details?.status) ? details.status : null;
+      this.code = typeof details?.code === "string" ? details.code : null;
     }
   }
 
-  const makeError = (kind, message, requestId = null) =>
-    new TranslationError(kind, message, requestId);
+  const makeError = (kind, message, requestId = null, details = {}) =>
+    new TranslationError(kind, message, requestId, details);
+
+  // Timers of one second or more (queue recovery polling, the self-clearing
+  // badge) are captured so tests can run them on demand; short timers stay real.
+  const timers = new Map();
+  let nextTimerId = 1_000_000;
+  const sandboxSetTimeout = (callback, ms, ...args) => {
+    if (ms >= 1000) {
+      const id = nextTimerId++;
+      timers.set(id, { callback, ms });
+      return id;
+    }
+    return setTimeout(callback, ms, ...args);
+  };
+  const sandboxClearTimeout = (id) => {
+    if (timers.has(id)) {
+      timers.delete(id);
+    } else {
+      clearTimeout(id);
+    }
+  };
+
+  const healthCalls = [];
+  const workerFetchCalls = [];
+  const runtimeListeners = [];
 
   const translationApi = {
     TRANSLATION_TIMEOUT_MS: 60_000,
@@ -519,6 +550,9 @@ function createEnvironment(options = {}) {
     enabled: true,
     sourceLanguage: "ja",
     backendUrl: "http://127.0.0.1:8000",
+    // Most tests describe the development card, so Developer mode is on unless a
+    // test turns it off.
+    debugMode: true,
     ...(options.storage || {}),
   };
   const changeListeners = [];
@@ -530,7 +564,25 @@ function createEnvironment(options = {}) {
         addListener: (listener) => changeListeners.push(listener),
       },
     },
-    runtime: { id: "test-extension" },
+    runtime: {
+      id: "test-extension",
+      sendMessage: async (message) => {
+        if (message?.type === "ACT_FETCH_IMAGE") {
+          workerFetchCalls.push(message);
+          return typeof options.workerFetch === "function"
+            ? options.workerFetch(message)
+            : { ok: false, reason: "permission" };
+        }
+        if (message?.type === "ACT_CHECK_BACKEND") {
+          healthCalls.push(message);
+          const online =
+            typeof options.health === "function" ? await options.health() : true;
+          return { ok: online === true };
+        }
+        return undefined;
+      },
+      onMessage: { addListener: (listener) => runtimeListeners.push(listener) },
+    },
   };
 
   const sandbox = {
@@ -540,13 +592,16 @@ function createEnvironment(options = {}) {
       error: (...args) => logs.push(["error", ...args]),
       log: (...args) => logs.push(["log", ...args]),
     },
-    setTimeout,
-    clearTimeout,
+    setTimeout: sandboxSetTimeout,
+    clearTimeout: sandboxClearTimeout,
     AbortController,
     Blob,
     URL,
+    atob: globalThis.atob,
+    btoa: globalThis.btoa,
     crypto: globalThis.crypto,
     document,
+    location: { origin: options.pageOrigin || "http://127.0.0.1:8080" },
     chrome: chromeStub,
     Element: FakeElement,
     Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
@@ -567,9 +622,12 @@ function createEnvironment(options = {}) {
   };
 
   load("lib/image-detector.js");
+  load("lib/error-info.js");
   load("lib/translation-queue.js");
   load("lib/lazy-observer.js");
+  load("lib/typesetting.js");
   load("lib/overlay-renderer.js");
+  load("lib/status-badge.js");
   load("lib/translation-feed.js");
   sandbox.ACTTranslationApi = translationApi;
   load("content.js");
@@ -588,8 +646,42 @@ function createEnvironment(options = {}) {
     scrollCalls,
     makeError,
     flush,
+    healthCalls,
+    workerFetchCalls,
     async ready() {
       await flush();
+    },
+    // Captured timers (>= 1 s): recovery polling and the self-clearing badge.
+    pendingTimers() {
+      return [...timers.values()].map((timer) => timer.ms);
+    },
+    async runTimer(ms) {
+      const entry = [...timers].find(([, timer]) => ms === undefined || timer.ms === ms);
+      if (!entry) {
+        throw new Error(`no pending timer${ms === undefined ? "" : ` of ${ms} ms`}`);
+      }
+      timers.delete(entry[0]);
+      entry[1].callback();
+      await flush();
+      await flush();
+    },
+    badges() {
+      return document.querySelectorAll('[data-act-status-badge="true"]');
+    },
+    badgeKinds() {
+      return this.badges().map((badge) => badge.dataset.actBadgeKind);
+    },
+    // Ask the content script for its page status, as the popup does.
+    pageStatus(sender = { id: "test-extension" }) {
+      let response;
+      for (const listener of runtimeListeners) {
+        listener({ type: "ACT_GET_PAGE_STATUS" }, sender, (value) => {
+          response = value;
+        });
+      }
+      // The response was built inside the vm sandbox, whose Object prototype
+      // differs from this realm's; a JSON round trip makes deepEqual meaningful.
+      return response === undefined ? undefined : JSON.parse(JSON.stringify(response));
     },
     addImage({
       naturalWidth = 436,
@@ -718,7 +810,7 @@ function createEnvironment(options = {}) {
  * Minimal environment for the overlay renderer on its own (no content script).
  * Exposes the renderer module's pure helpers plus a configured renderer.
  */
-function createOverlayEnvironment() {
+function createOverlayEnvironment({ typesetting = false, smart = true } = {}) {
   FakeResizeObserver.instances = [];
   const document = new FakeDocument();
   const sandbox = {
@@ -732,6 +824,13 @@ function createOverlayEnvironment() {
     getComputedStyle: (element) => element.getComputedStyle(),
   };
   const context = vm.createContext(sandbox);
+  if (typesetting) {
+    vm.runInContext(
+      fs.readFileSync(path.join(EXTENSION_DIR, "lib/typesetting.js"), "utf8"),
+      context,
+      { filename: "lib/typesetting.js" },
+    );
+  }
   vm.runInContext(
     fs.readFileSync(path.join(EXTENSION_DIR, "lib/overlay-renderer.js"), "utf8"),
     context,
@@ -741,6 +840,7 @@ function createOverlayEnvironment() {
   const api = sandbox.ACTOverlayRenderer;
   const events = [];
   const renderer = api.createOverlayRenderer({
+    smart,
     onEvent: (event, detail) => events.push({ event, ...detail }),
   });
 
@@ -791,6 +891,93 @@ function createOverlayEnvironment() {
     regions() {
       return document.querySelectorAll('[data-act-translation-region="true"]');
     },
+  };
+}
+
+/*
+ * Minimal environment for the status badges on their own, with a controllable
+ * timer so the self-clearing "no text found" badge can be tested without waiting.
+ */
+function createBadgeEnvironment({ onRetry } = {}) {
+  FakeResizeObserver.instances = [];
+  const document = new FakeDocument();
+  const sandbox = {
+    console: { info() {}, warn() {}, error() {}, log() {} },
+    document,
+    Element: FakeElement,
+    Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+    ResizeObserver: FakeResizeObserver,
+    getComputedStyle: (element) => element.getComputedStyle(),
+  };
+  const context = vm.createContext(sandbox);
+  for (const file of ["lib/overlay-renderer.js", "lib/status-badge.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(EXTENSION_DIR, file), "utf8"), context, {
+      filename: file,
+    });
+  }
+
+  const timers = new Map();
+  let nextTimerId = 1;
+  const events = [];
+  const retried = [];
+  const badges = sandbox.ACTStatusBadge.createStatusBadges({
+    setTimer: (callback, ms) => {
+      const id = nextTimerId++;
+      timers.set(id, { callback, ms });
+      return id;
+    },
+    clearTimer: (id) => timers.delete(id),
+    onRetry: (image) => {
+      retried.push(image);
+      onRetry?.(image);
+    },
+    onEvent: (event, detail) => events.push({ event, ...detail }),
+  });
+
+  return {
+    document,
+    api: sandbox.ACTStatusBadge,
+    badges,
+    events,
+    retried,
+    timers,
+    runTimers() {
+      for (const [id, timer] of [...timers]) {
+        timers.delete(id);
+        timer.callback();
+      }
+    },
+    resizeObservers: () => FakeResizeObserver.instances,
+    addImage({
+      naturalWidth = 1000,
+      naturalHeight = 2000,
+      renderedWidth = 500,
+      renderedHeight = 1000,
+      left = 0,
+      top = 0,
+      objectFit = "fill",
+      parent = document.body,
+    } = {}) {
+      const image = new FakeElement("img", document);
+      image.naturalWidth = naturalWidth;
+      image.naturalHeight = naturalHeight;
+      image.complete = true;
+      image.rect = {
+        width: renderedWidth,
+        height: renderedHeight,
+        top,
+        left,
+        right: left + renderedWidth,
+        bottom: top + renderedHeight,
+      };
+      image.clientWidth = renderedWidth;
+      image.clientHeight = renderedHeight;
+      image.style.objectFit = objectFit;
+      parent.append(image);
+      return image;
+    },
+    layers: () => document.querySelectorAll('[data-act-badge-layer="true"]'),
+    badgeElements: () => document.querySelectorAll('[data-act-status-badge="true"]'),
   };
 }
 
@@ -884,6 +1071,7 @@ function createFeedEnvironment() {
 module.exports = {
   createEnvironment,
   createOverlayEnvironment,
+  createBadgeEnvironment,
   createFeedEnvironment,
   successResult,
   FakeElement,
