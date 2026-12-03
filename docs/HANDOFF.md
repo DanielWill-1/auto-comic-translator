@@ -583,6 +583,30 @@ Design points worth knowing:
 - Fixed on the way: asking again for an image already being translated removed its
   "Translating…" badge.
 
+## Phase 4.5 — chapter performance (2026-12-03)
+
+`paddlepaddle` is pinned back to 3.2.2 so OCR can use oneDNN (`OCR_ONEDNN`,
+`OCR_ONEDNN_CACHE_CAPACITY = 1` in `backend/config.py`; `OCREngine._infer` retries without it
+only for errors that name oneDNN). No pipeline version bump: output is unchanged on the
+samples. `scripts/benchmark.py` gained `--chapter`, `--profile` and `--output`. Numbers,
+rejected options and what was not measured: [`PERFORMANCE.md`](PERFORMANCE.md).
+
+Traps found: a broad retry-without-oneDNN swallowed unrelated reader errors (two existing
+tests caught it); PyTorch reports 1 thread after any OCR pass, so a thread setting applied
+at model load has no effect on later pages; with oneDNN, Paddle prints a few lines to stdout.
+
+## Phase 4.6 - started (2026-12-04), no model decision yet
+
+Built: reference set (`tests/data/translation_reference/`, 153 lines, unreviewed),
+`scripts/compare_translators.py` with tests, `requirements-eval.txt` (separate environment),
+and the decision rule and first beam-width scores in `docs/TRANSLATION_MODELS.md`. No backend
+or extension behaviour changed. Open: download and run the remaining candidates, COMET,
+timings on an idle machine, owner review of the references, blind review; then 5.3-5.5.
+
+**Update 2026-12-04 03:11 IST:** candidates within the owner's 2 GB download limit were run;
+none scored so far beats MarianMT. FuguMT still needs its rerun (the last run was stopped for
+low memory). Results: `docs/TRANSLATION_MODELS.md`; next steps: `SESSION_HANDOFF.md` section 0.
+
 ## Next action
 
 1. **Owner:** reload the unpacked extension and run the "Phase 4.1 checks" in
@@ -597,7 +621,8 @@ Design points worth knowing:
 5. **4.3 checks** (39-44 in the same file): is the feed in story order on a manga page, and
    does a panel-heavy page read right to left? Restart the backend first.
 6. **4.4 checks** (45-53): reload, read-ahead, popup progress.
-7. Per the owner (2026-12-03), these checks are run together after 4.7. Next build: **4.5**.
+7. **4.5 checks** (54-56): speed and memory, after `uv pip install -r requirements.txt`.
+8. Per the owner (2026-12-03), these checks are run together after 4.7. Next build: **4.6**.
 
 Phase 5 is documented as planned only in [`ROADMAP.md`](ROADMAP.md) and must not start
 before the Phase 4 → Phase 5 condition there is met.

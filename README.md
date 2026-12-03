@@ -28,7 +28,7 @@ preprocessing, OCR extraction, translation, and structured output delivery.
 | Phase 3.5 | On-image overlay renderer for translated regions | Complete — manual Chromium verification passed |
 | Phase 3.6 | Translation feed (reading-order panel) and expanded chapter fixture | Complete — manual Chromium verification passed |
 | Phase 3.7 | Reliability and polish (failure handling, per-site opt-in, Fast mode, accessibility) | Complete — owner reports it works in Chromium; Edge untested |
-| Phase 4 | Advanced reading quality (typesetting, bubble/panel layout, chapter state, context-aware translation, native-looking rendering) | In progress — 4.1 smart typesetting, 4.2 bubble detection and 4.3 panel/reading order and 4.4 chapter state built, awaiting browser check; see `docs/ROADMAP.md` |
+| Phase 4 | Advanced reading quality (typesetting, bubble/panel layout, chapter state, context-aware translation, native-looking rendering) | In progress — 4.1 smart typesetting, 4.2 bubble detection and 4.3 panel/reading order, 4.4 chapter state and 4.5 faster OCR built, awaiting browser check; see `docs/ROADMAP.md` |
 | Phase 5 | Release v1.0.0 on GitHub: one-click Windows setup (`uv`), install/troubleshooting docs, extension zip. No store, no paid tooling | Planned — see `prompt.md` §8 |
 
 ### Where this is going
@@ -343,6 +343,12 @@ Two rules make auto mode both cheaper and more accurate:
 
 An explicit source language is never relabelled by these rules.
 
+CPU OCR runs with oneDNN, about three to five times faster than without, with identical
+text on the samples. It depends on the pinned `paddlepaddle==3.2.2` (3.3.1 cannot run these
+models with it), so **after updating an existing checkout run
+`uv pip install -r requirements.txt` again**. `ACT_OCR_ONEDNN=false` turns it off. Measured
+speed and memory: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+
 `ACT_OCR_PROFILE` selects the OCR model set: `accurate` (default) or `fast`, which
 is several times quicker on CPU but drops or alters more characters; see
 [`docs/API.md`](docs/API.md#ocr-profiles) and [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
@@ -508,8 +514,8 @@ Known verification gaps:
   `zh` (Simplified) and Traditional Chinese should be selected explicitly.
 - `datas/korean/Screenshot 2026-09-26 015554.png` is a sound-effect panel with no
   OCR-readable text, so it is expected to return zero regions.
-- The 13 opt-in integration tests pass in a **single pytest process** on the
-  Python 3.13 / PaddlePaddle 3.3.1 environment (verified twice on 2026-12-02):
+- The opt-in integration tests pass in a **single pytest process** on the
+  Python 3.13 environment (15 tests on PaddlePaddle 3.2.2, 2026-12-03):
 
   ```bash
   python -m pytest tests/integration/test_real_pipeline.py -m integration

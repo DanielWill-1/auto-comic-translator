@@ -18,8 +18,8 @@ DONE (committed in 4983f45)
 
 TO DO (this brief)
   Phase 4.4     chapter / session state                     [~] built (checks 45-53 at the gate)
-  Phase 4.5     performance for a whole chapter             [ ] next
-  Phase 4.6     translation model comparison + context      [ ]
+  Phase 4.5     performance for a whole chapter             [~] built (checks 54-56 at the gate)
+  Phase 4.6     translation model comparison + context      [~] comparison mostly run; next: SESSION_HANDOFF.md section 0
   Phase 4.7     clean bubble rendering (hide source text)   [ ]
   GATE 4 -> 5   owner verifies everything 4.1-4.7           [ ] owner
   Phase 5       release v1.0.0 on GitHub (deliberately small) [ ]
@@ -27,9 +27,10 @@ TO DO (this brief)
 DECISIONS D1-D5 answered by the owner 2026-12-03 (see section 9).
 ```
 
-Last automated results (after 4.4, 2026-12-03): backend 357 passed / 15 skipped, extension 429
+Last automated results (after 4.5, 2026-12-03): backend 365 passed / 15 skipped, extension 429
 passed, real-model integration 15 passed. Sample evaluation (26 pages, 132 regions, 4
-fallbacks): identical output before and after 4.4.
+fallbacks): identical output before and after 4.5. For 4.6: beam width (6/4/2/1) was measured
+in docs/PERFORMANCE.md and belongs in the model comparison.
 
 ---
 

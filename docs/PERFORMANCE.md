@@ -146,3 +146,73 @@ scenario is next measured. Auto mode no longer requires every configured reader
 to be present — it runs the readers whose local model files exist and skips the
 rest — so auto timings are available and are reported in the section above.
 No values are inferred for runs that were not performed.
+
+## Phase 4.5: a whole chapter (measured 2026-12-03)
+
+AMD Ryzen 5 5600H (6 cores, 12 threads), 15 GB RAM, CPU only, Python 3.13.15, PaddleOCR
+3.7.0. `python scripts/benchmark.py datas/japanes --chapter --source ja --profile accurate
+--output <file>` reads the folder once as a new chapter, then again as a reload, with a
+temporary cache. 12 pages (110 regions in accurate mode, 91 in fast); images below the
+backend's minimum size are skipped. One observed run per row. The samples are small
+screenshots, so full-size pages will be slower.
+
+"Median page" and "p95" exclude the first page, which pays for model loading (13-18 s in
+every mode, before and after). With 11 later pages, p95 is simply the slowest one.
+
+| Mode | PaddlePaddle | Median page | p95 | OCR median | Translation median | Chapter | Peak memory |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `ja`, accurate | 3.3.1 | 8.21 s | 30.1 s | 5.24 s | 2.94 s | 132 s | 1.7 GB |
+| `ja`, accurate | 3.2.2 + oneDNN | 4.46 s | 18.3 s | 1.52 s | 3.14 s | 81 s | 2.5 GB |
+| `ja`, fast | 3.3.1 | 3.32 s | 9.1 s | 1.33 s | 1.62 s | 62 s | 1.5 GB |
+| `ja`, fast | 3.2.2 + oneDNN | 2.37 s | 7.8 s | 0.61 s | 1.72 s | 51 s | 2.0 GB |
+| auto, accurate | 3.3.1 | 12.68 s | 40.4 s | 9.67 s | 2.90 s | 203 s | 3.1 GB |
+| auto, accurate | 3.2.2 + oneDNN | 5.26 s | 14.3 s | 2.36 s | 2.99 s | 86 s | 2.7 GB |
+
+Reload: all 12 pages came from the cache, 0.4-0.5 s for the whole chapter, in every mode.
+"Peak memory" is the process's peak committed memory over the run.
+
+`scripts/eval_samples.py` over all 26 samples (ja, ko, zh) reports **no output change**;
+total OCR time fell from 161.8 s to 57.7 s.
+
+### Adopted: oneDNN, on PaddlePaddle 3.2.2
+
+- PaddlePaddle 3.3.1 cannot run these models with oneDNN
+  (`ConvertPirAttribute2RuntimeAttribute not support`); `FLAGS_enable_pir_api=0`,
+  `FLAGS_enable_pir_in_executor=0` and the old-IR engine option did not help. 3.2.2 can,
+  and on two probe pages read the same text with the same confidences, about 5x faster.
+- The oneDNN shape cache is set to 1. PaddleOCR's default of 10 kept the speed no better
+  and cost gigabytes: OCR of all samples in auto mode took 66.7 s and peaked at 5.5 GB with
+  10, against 65.1 s and 2.4 GB with 1, with identical text.
+- 6 OCR CPU threads were slower than PaddleOCR's default 10 (81.0 s against 66.7 s).
+- `ACT_OCR_ONEDNN=false` turns it off. If oneDNN itself fails, the backend retries without
+  it and logs a warning.
+
+### Measured, not adopted: translation
+
+Translation is now most of a later page's time. All 132 sample texts, MarianMT alone:
+
+| Setting | Total | Slowest page | Outputs changed |
+|---|---:|---:|---:|
+| current (6 beams) | 62.6 s | 15.6 s | - |
+| int8 dynamic quantization | 67.5 s | 18.4 s | 59 of 132 |
+| 4 beams | 51.1 s | 13.7 s | 20 |
+| 2 beams | 29.7 s | 7.9 s | 43 |
+| 1 beam | 15.5 s | 4.9 s | 69 |
+
+- int8: rejected, no faster and different text.
+- Fewer beams: a quality trade-off, so it is decided in 4.6 together with the model
+  comparison, not here.
+- Threads: in this isolated probe 4 threads beat 6 by 12-16% with identical text. In the
+  real pipeline that comparison does not apply, because PyTorch reports **1** thread after
+  an OCR pass. Setting 4 before each translation showed no gain in an alternating test, but
+  the machine was busy at the time (CPU 100%: 7.6 s applied, 6.1 s left alone). Not adopted;
+  worth repeating on an idle machine.
+
+### Not done
+
+- Downscaling very large images: not measured. The samples are all small.
+- Two concurrent requests: not measured. The OCR readers are shared objects and each engine
+  already uses several cores.
+- Reusing preprocessing: it costs 25-40 ms per page, so there is little to gain.
+- A cheaper no-text check: a page without text now costs only one detection pass.
+

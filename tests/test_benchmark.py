@@ -185,3 +185,26 @@ def test_benchmark_json_uses_safe_image_labels_and_aggregates(
     assert "private-second-page.png" not in serialized
     assert str(tmp_path) not in serialized
     assert str(Path.home()) not in serialized
+
+
+def _page(total_ms, hit=True, regions=2):
+    timing = {"request_total_ms": total_ms, "ocr_ms": total_ms / 2, "translation_ms": total_ms / 4}
+    return {"num_regions": regions, "first": timing, "reload": {"request_total_ms": 10}, "reload_hit": hit}
+
+
+def test_chapter_summary_keeps_the_model_loading_page_apart():
+    summary = benchmark._summarize_chapter([_page(20_000), _page(2_000), _page(4_000, hit=False)])
+
+    assert summary["first_page_seconds"] == 20.0
+    assert summary["later_page_seconds"]["median"] == 3.0
+    assert summary["chapter_seconds"] == 26.0
+    assert (summary["pages"], summary["regions"], summary["reload_cache_hits"]) == (3, 6, 2)
+
+
+def test_a_one_page_chapter_has_no_later_pages():
+    assert benchmark._summarize_chapter([_page(1_000)])["later_page_seconds"] is None
+
+
+def test_a_rejected_image_keeps_its_error_code():
+    assert benchmark.BenchmarkSetupError("no", code="INVALID_IMAGE").code == "INVALID_IMAGE"
+    assert benchmark.BenchmarkSetupError("no").code is None

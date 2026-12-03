@@ -483,7 +483,7 @@ Phase 3   — Chromium extension MVP                    [~]
             3.5 Overlay renderer                       [x]
             3.6 Translation feed                       [x]
             3.7 Reliability / performance / polish     [~] in progress (C.1-C.5 built, owner browser check pending; C.7 open)
-Phase 4   — Advanced reading quality                  [~] in progress (4.1-4.4 built; owner browser check pending)
+Phase 4   — Advanced reading quality                  [~] in progress (4.1-4.5 built; owner browser check pending)
 Phase 5   — Release v1.0.0 on GitHub (re-planned 2026-12-03) [ ] planned
 ```
 
@@ -677,7 +677,7 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   interrupted, so after a long jump the reader can wait for one page; "furthest page" counts
   pages that came within the preload margin, not strictly on screen.
 
-### Milestone 4.5 — Advanced Performance Optimization [ ]
+### Milestone 4.5 — Advanced Performance Optimization [~]
 
 - **Solves:** CPU-only inference makes a realistic chapter slow, and work is
   repeated unnecessarily (preprocessing, one translation call per region, cold
@@ -693,7 +693,20 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   request, cache hit, auto mode, and explicit language separately.
 - **Next:** 4.6.
 
-### Milestone 4.6 — Context-Aware Local Translation [ ]
+**4.5 progress (2026-12-03): built and measured; not yet verified in a browser.**
+
+- [x] Chapter benchmark (`scripts/benchmark.py --chapter`), before and after, in
+  [`PERFORMANCE.md`](PERFORMANCE.md).
+- [x] oneDNN OCR on PaddlePaddle 3.2.2: median later page 8.2 s to 4.5 s (Japanese,
+  accurate), 12.7 s to 5.3 s (auto); output unchanged on all 26 samples.
+- [x] oneDNN shape cache limited to 1; off switch `ACT_OCR_ONEDNN`; automatic fallback.
+- [x] Translation settings measured; none adopted (beam width moves to 4.6).
+- [ ] **Not verified in a browser** (checks 54-56).
+- [ ] **Known limits:** dense pages still take up to 14-18 s, mostly translation; the first
+  page after a backend start takes 13-18 s; peak memory about 2-2.7 GB; full-size pages and
+  concurrent requests were not measured.
+
+### Milestone 4.6 — Context-Aware Local Translation [~]
 
 - **Solves:** each region is translated in isolation, so pronouns, sentences split
   across bubbles, names, honorifics, and repeated terms drift between bubbles.

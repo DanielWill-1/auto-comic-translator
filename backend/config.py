@@ -124,6 +124,15 @@ def _resolve_cache_path(raw_path: str | None) -> Path:
     return resolved
 
 
+# oneDNN speeds CPU OCR up about five times with identical text on the samples (see
+# docs/PERFORMANCE.md). It needs the pinned PaddlePaddle 3.2.2: 3.3.1 fails on these
+# models. If OCR fails with it on, the backend retries without it.
+OCR_ONEDNN: bool = _parse_bool_env("ACT_OCR_ONEDNN", True)
+# How many input shapes oneDNN keeps prepared. Comic pages rarely share a size, so a
+# larger cache only costs memory: PaddleOCR's default of 10 peaked at 5.5 GB over the
+# samples against 2.4 GB with 1, at the same speed.
+OCR_ONEDNN_CACHE_CAPACITY: int = 1
+
 CACHE_ENABLED: bool = _parse_bool_env("ACT_CACHE_ENABLED", True)
 CACHE_PATH: Path = _resolve_cache_path(os.getenv("ACT_CACHE_PATH"))
 CACHE_SCHEMA_VERSION: int = 1

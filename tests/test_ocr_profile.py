@@ -138,7 +138,7 @@ def test_reader_is_built_from_the_fast_model_directories(monkeypatch, tmp_path):
     assert options["text_detection_model_name"] == "PP-OCRv6_small_det"
     assert options["text_recognition_model_name"] == "PP-OCRv6_small_rec"
     assert options["text_detection_model_dir"].endswith("PP-OCRv6_small_det")
-    assert options["enable_mkldnn"] is False
+    assert options["enable_mkldnn"] is True
 
 
 def test_auto_mode_still_runs_a_shared_model_set_once_under_fast(monkeypatch, tmp_path):

@@ -316,6 +316,19 @@ the new script by itself) and the page. Use a page with several comic images.
 53. On a real comic site, reload a chapter and say whether pages come back. If they never do,
     its image addresses probably change on every load: tell me the site.
 
+## Phase 4.5 checks (speed) — NOT YET RUN BY THE OWNER
+
+First update the environment: `uv pip install -r requirements.txt`, then restart the
+**backend**.
+
+54. Read a chapter at your normal pace with "Translate ahead" at 2: is the next page usually
+    ready when you reach it? Note any page that takes more than about 15 seconds.
+55. Watch the backend's memory in Task Manager during a long chapter of **full-size** pages:
+    it should level off (about 2-3 GB), not keep climbing. If it climbs, set
+    `ACT_OCR_ONEDNN=false` and tell me.
+56. The backend log should not say "OCR failed with oneDNN". A few
+    "ReduceMeanCheckIfOneDNNSupport" lines are harmless library output.
+
 ## Known limits of this fixture
 
 - All Japanese samples are portrait pages of similar size; the wide/landscape

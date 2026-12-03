@@ -1,6 +1,6 @@
 # Auto Comic Translator — Session Handoff
 
-Written: 2026-12-03. Read this first when you come back. It says where the project is, what
+Written: 2026-12-03, last updated 2026-12-04 03:11 IST. Read this first when you come back. It says where the project is, what
 was done in the last stretch of work, what is verified and what is not, and what to do next.
 
 Deeper references (this file points to them rather than repeating them):
@@ -12,7 +12,74 @@ Deeper references (this file points to them rather than repeating them):
 | HTTP contract (`/translate`, regions, `bubble`, `panel`, `layout`) | `docs/API.md` |
 | Measurements and speed history | `docs/PERFORMANCE.md` |
 | **Working brief for 4.4 → Phase 5, with decisions D1-D5 and a STATUS block** | `prompt.md` |
-| Manual browser checklist (checks 1-44) | `dev/test-site/README.md` |
+| Manual browser checklist (checks 1-56) | `dev/test-site/README.md` |
+
+---
+
+## 0. LATEST - 2026-12-04, 03:11 IST (+05:30). Start here.
+
+Stopped for the day in the middle of **Phase 4.6** (translation model comparison).
+
+### Where we stopped
+- **4.5 is built** (oneDNN OCR, PaddlePaddle 3.2.2). Typical page about twice as fast on the
+  samples, output unchanged. `.venv` already updated.
+- **4.6 comparison mostly run.** No challenger scored so far beats MarianMT in any language, so
+  **MarianMT stays for now**. Full tables: `docs/TRANSLATION_MODELS.md`.
+
+| chrF++ / COMET (provisional) | ja | ko | zh |
+|---|---|---|---|
+| MarianMT (current) | 31.9 / 0.685 | 41.9 / 0.764 | 43.2 / 0.783 |
+| opus-big (zh only) | - | - | 35.6 / 0.770 |
+| M2M100 418M | 23.1 / 0.628 | 27.6 / 0.708 | 34.9 / 0.716 |
+| ELAN-MT (ja only) | 21.1 / 0.596 | - | - |
+| FuguMT (ja only) | not scored yet | - | - |
+
+- **Owner's limit:** a user downloads at most **2 GB** of translation models (today 0.9 GB).
+- **4 beams instead of 6** (not adopted, owner decides; recommended): quality level, 10 lines
+  take 3.29 -> 1.80 s (ja), 2.40 -> 1.81 s (ko), 2.94 -> 2.26 s (zh); 15 of 153 lines change.
+  No extra download. Adopting it means bumping `CACHE_PIPELINE_VERSION`.
+- The last run (rerun with the game closed) was **stopped by Claude Code because the system ran
+  critically low on memory**. Only the four MarianMT runs had finished.
+- 2026-12-04: deleted the two useless downloads (Qwen3.5 0.8B, too slow on CPU; the Korean
+  opus-tc-big, broken as published). Everything else is kept.
+
+### Nothing since commit `9ff135f phase 4.3` is committed
+That commit holds the work up to 4.4. Uncommitted: all of 4.5 and the start of 4.6
+(see `git status`).
+
+### Last test results
+Backend 365 passed / 15 skipped, extension 429 passed, real-model integration 15 passed (all
+after 4.5). The comparison tool's 29 tests passed on 2026-12-04; the full suites were **not**
+rerun after they were added (4.6 has not changed backend or extension code).
+
+### What we do next, in order
+1. Commit 4.5 and the 4.6 start (when the owner asks).
+2. Owner decides: switch to 4 beams? 
+3. Finish the comparison (close heavy apps first; scoring needs about 3 GB of free RAM). The
+   stored candidate results are partly stale, so rerun all four:
+   ```
+   .venv\Scripts\python scripts\compare_translators.py translate fugumt opus-big elan-bt m2m100-418m --threads 6
+   %USERPROFILE%\.cache\act-eval-venv\Scripts\python.exe scripts\compare_translators.py score
+   ```
+   If Claude Code stops it for low memory again, run these in your own PowerShell window.
+4. Owner reviews the reference translations (`tests/data/translation_reference/*.json`,
+   drafted by Claude). More Korean and Chinese screenshots in `datas/` would help: the samples
+   hold only 4 ko and 12 zh regions, the other lines are written.
+5. Record the model decision (FuguMT is CC-BY-SA: owner's call even if it wins). If nothing
+   wins, 5.3 (adopting a model) is skipped.
+6. Rest of 4.6: join sentences split across bubbles (5.4; plain joining hurt ja and zh with
+   MarianMT) and a glossary for names (5.5). Brief: `prompt.md` section 5.
+7. Phase 4.7, clean bubbles. Then the owner's browser checks for 4.1-4.7 (the gate), then
+   Phase 5, the small GitHub release.
+
+### On this machine, outside the repository
+| What | Where | Size | Needed for |
+|---|---|---|---|
+| Candidate models (m2m100, opus-big zh, elan, fugumt) | `%USERPROFILE%\.cache\act-eval-models` | about 3.1 GB | step 3 |
+| COMET scoring model | `%USERPROFILE%\.cache\huggingface\hub` | 2.2 GB | step 3 |
+| Scoring environment | `%USERPROFILE%\.cache\act-eval-venv` | 0.9 GB | step 3 |
+
+All three can be deleted once the model decision is recorded; users never download them.
 
 ---
 
@@ -36,29 +103,24 @@ Phase 4.1     smart typesetting                                 [~] BUILT, not v
 Phase 4.2     speech bubble / text area detection               [~] BUILT, not verified in a browser (checks 33-38)
 Phase 4.3     panels + reading order                            [~] BUILT, not verified in a browser (checks 39-44)
 Phase 4.4     chapter state, reading ahead                      [~] BUILT, not verified in a browser (checks 45-53)
-Phase 4.5     advanced performance optimisation                 [ ] not started
-Phase 4.6     context-aware local translation                   [ ] not started
+Phase 4.5     chapter performance (faster OCR)                  [~] BUILT, not verified in a browser (checks 54-56)
+Phase 4.6     context-aware local translation                   [~] model comparison started, no decision
 Phase 4.7     native-looking rendering / text cleanup           [ ] not started
 Phase 5       release v1.0.0 on GitHub (re-planned, small)      [ ] after the Phase 4 -> 5 gate
 ```
 
-**Nothing from this stretch is committed.** `git status` shows about 70 modified or new files
-on `main`; the last commit is `8901a17 documentation`. Commit (in sensible pieces) before doing
-anything risky.
-
-**The first thing to do next session is the owner's browser check** (section 6). Everything in
-4.1-4.3 is tested against synthetic scenes and screenshots, never in a live browser.
+Commit state and next steps: section 0.
 
 ## 3. What was done, in order
 
 ### A. Environment and known issues
 - `.venv` moved to Python 3.13.15 with the newest working stack: PaddleOCR 3.7.0,
-  PaddlePaddle 3.3.1, transformers 5.25, torch 2.15 (CPU), numpy 2.3.5, one OpenCV
+  PaddlePaddle 3.2.2 (since 4.5), transformers 5.25, torch 2.15 (CPU), numpy 2.3.5, one OpenCV
   distribution (contrib 4.10). The PaddleOCR 2.x code path was removed.
 - Known issues fixed (auto-mode merge logic): script-based language labelling, dedup ranking by
   script tier, a minority-script floor, and a filter for wrong-reader fragments
   (`AUTO_FOREIGN_READER_MIN_CONFIDENCE = 0.9`).
-- oneDNN crashes on PaddlePaddle 3.3.1; it stays disabled.
+- oneDNN crashes on PaddlePaddle 3.3.1, so PaddlePaddle is held at 3.2.2 with oneDNN on (4.5).
 
 ### B. Phase 3.7 and extension features
 - Reliability and polish (error info, status badge, popup status, double-injection guard).
@@ -109,6 +171,11 @@ translation stage from 114 s to 9.6 s.
 
 ## 4. Verification status
 
+**After Phase 4.5 (2026-12-03):** backend 365 passed / 15 skipped, extension 429 passed,
+integration 15 passed, sample output unchanged; OCR about 3x faster on the samples. Run
+`uv pip install -r requirements.txt` (PaddlePaddle is now 3.2.2). Next: Phase 4.6
+(`prompt.md` §5). Details: `docs/HANDOFF.md` "Phase 4.5". Older entries follow.
+
 **After Phase 4.4 (2026-12-03):** backend 357 passed / 15 skipped, extension 429 passed,
 integration 15 passed, sample output unchanged. Details of 4.4: `docs/HANDOFF.md` "Phase 4.4".
 Work after commit `4983f45` is not committed yet. Next: Phase 4.5 (`prompt.md` §4). The
@@ -134,7 +201,7 @@ Extension tests    node --test "tests/extension/*.test.js"
 Load extension     chrome://extensions -> Developer mode -> Load unpacked -> extension\
 ```
 
-Environment switches: `ACT_BUBBLE_DETECTION`, `ACT_LAYOUT_ANALYSIS`, `ACT_OCR_PROFILE`,
+Environment switches: `ACT_BUBBLE_DETECTION`, `ACT_LAYOUT_ANALYSIS`, `ACT_OCR_PROFILE`, `ACT_OCR_ONEDNN`,
 `ACT_CACHE_ENABLED`, `ACT_CACHE_PATH`, `ACT_HOST`, `ACT_PORT`, `ACT_MAX_CONCURRENT_INFERENCE`.
 
 Cautions:
@@ -147,22 +214,19 @@ Cautions:
 
 ## 6. What is left, in priority order
 
-### 1. Owner: browser verification (blocks everything below)
-1. Restart the backend, reload the unpacked extension, reload the page.
-2. Run checks **27-32** (4.1 typesetting), **33-38** (4.2 bubbles) and **39-44** (4.3 order) in
-   `dev/test-site/README.md`. Also checks 1-26 if not done since 3.7.
-3. For 4.2 and 4.3, compare against the off switches (`ACT_BUBBLE_DETECTION=false`,
-   `ACT_LAYOUT_ANALYSIS=false`) and report any page where the new behaviour is worse.
+The order of work is in section 0. Details for the owner's browser check, which the owner
+runs once, after 4.7:
+
+### 1. Owner: browser verification (the Phase 4 -> 5 gate)
+1. Run `uv pip install -r requirements.txt` if the environment is older than 4.5, restart
+   the backend, reload the unpacked extension, reload the page.
+2. Run checks **27-56** in `dev/test-site/README.md` (and 1-26 if not done since 3.7).
+3. Compare against the off switches (`ACT_BUBBLE_DETECTION=false`,
+   `ACT_LAYOUT_ANALYSIS=false`, `ACT_OCR_ONEDNN=false`) and report any page where the new
+   behaviour is worse.
 4. Try Edge once, and one real comic site (the checks so far used the local fixture).
-5. Then decide: tune 4.1-4.3 from what you saw, or move on to 4.4. Do not tune from
-   synthetic scenes alone; the typesetting constants live in `DEFAULTS` at the top of
-   `extension/lib/typesetting.js`.
 
-### 2. Commit the work
-About 70 uncommitted files. Suggested split: environment/requirements, Phase 3.7 + per-site +
-fast mode, 4.1, 4.2, 4.3, docs.
-
-### 3. Known limits to fix or accept (all measured, none hidden)
+### 2. Known limits to fix or accept (all measured, none hidden)
 - **Bubbles:** an area is found for roughly 60% of regions. Big bubbles around short text, text
   on artwork and bubbles with broken outlines get none, and the generic 4.1 layout applies.
 - **Text with no bubble** is grouped by height with the new sideways limit. Two columns of one
@@ -170,9 +234,8 @@ fast mode, 4.1, 4.2, 4.3, docs.
   so the sentence is translated in two pieces. A real fix needs better bubble detection on
   screentone backgrounds.
 - **Noise on artwork** (sound effects, screentone fragments) still produces junk regions. A
-  region mixing real text with noise can come back as a `fallback`; the cache then refuses the
-  whole result, so that page is retranslated every time. Worth a policy decision: cache results
-  with some fallbacks, or filter low-confidence noise before grouping.
+  region mixing real text with noise can come back as a `fallback`. Since 4.4 (decision D1)
+  results whose only fallbacks are rejected babble are cached; missing or failed models are not.
 - **Panels:** found on clean white-gutter pages (122754 -> 5, 122757 -> 3, 122805 -> 2). Pages
   with black bands or non-white gutters (122747, 122810) report one panel; borderless or
   overlapping panels are not found; large text-only crops can be over-split, so treat
@@ -184,31 +247,18 @@ fast mode, 4.1, 4.2, 4.3, docs.
 - No ground truth exists for bubbles, panels or order; evidence is synthetic scenes plus looking
   at real pages. If accuracy matters, hand-label a few pages and measure.
 
-### 4. Remaining roadmap (all planned only; briefs in `docs/ROADMAP.md`)
-- **4.4 Chapter / session architecture:** chapter model, ordered images, processed state,
-  progress persistence across reload, better cache reuse. Builds on the existing SQLite cache
-  and extension session state. Out of scope: accounts, cloud sync.
-- **4.5 Advanced performance optimisation:** CPU inference makes a chapter slow; preprocessing
-  and per-region translation are repeated. See `docs/PERFORMANCE.md` for the baseline.
-- **4.6 Context-aware local translation** and **4.7 Native-looking rendering / text cleanup**
-  (needs the bubble areas from 4.2 to be meaningful).
-- **Phase 5, release (re-planned 2026-12-03):** freeze to 1.0.0, a `uv`-based `setup.bat` plus
-  start/uninstall scripts, proper install/setup/troubleshooting docs, a clean-machine test, then a
-  GitHub Release with the extension zip. No Chrome Web Store, no paid signing, no `.exe`.
-  Starts after the Phase 4 -> 5 gate.
+### 3. Remaining roadmap
 
-**Update 2026-12-03:** the owner will verify once, after 4.7, rather than now. The plan for
-4.4-4.7 and Phase 5, and decisions D1-D5, are in `prompt.md`.
+Rest of 4.6, then 4.7, the gate, and Phase 5 (freeze to 1.0.0, `uv`-based setup scripts,
+install and troubleshooting docs, clean-machine test, GitHub Release; no Chrome Web Store,
+paid signing or `.exe`). Briefs and decisions D1-D5: `prompt.md`.
 
 ## 7. Suggested way to resume
 
-1. Open this file, then `git status` and `git log --oneline -3`.
-2. Start the backend, run the three test suites, and confirm 336 / 377 / 15 still pass. If
-   anything differs, stop and find out why before changing code.
-3. Do the owner browser checks (section 6.1) and write down the results, including pages where
-   behaviour is worse, in `docs/HANDOFF.md` or straight to me.
-4. Commit.
-5. Choose between fixing what the checks found and starting 4.4.
+1. Read section 0, then `git status` and `git log --oneline -3`.
+2. Check that port 8000 has no stale backend, then run the suites (section 5) and compare
+   with the results in section 0. If anything differs, find out why before changing code.
+3. Continue with "What we do next" in section 0.
 
 ## 8. Working notes for whoever picks this up
 

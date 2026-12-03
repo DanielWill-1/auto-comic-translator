@@ -426,6 +426,12 @@ def _invoke_paddle_ocr(reader: Any, image: NDArray[np.uint8]) -> Any:
     return ocr_method(image)
 
 
+def _is_onednn_error(error: BaseException) -> bool:
+    """Whether Paddle's own message names oneDNN as the part that failed."""
+    message = str(error).lower()
+    return "onednn" in message or "mkldnn" in message
+
+
 def _is_paddlex_ocr_result(value: Any) -> bool:
     get_value = getattr(value, "get", None)
     return callable(get_value) and get_value("rec_texts") is not None
@@ -496,6 +502,7 @@ class OCREngine:
         self.confidence_threshold = confidence_threshold
         self._readers: dict[str, Any] = {}
         self._use_gpu = use_gpu
+        self._onednn = _config.OCR_ONEDNN and not use_gpu
 
     @staticmethod
     def _reader_key(lang_key: str) -> str:
@@ -545,14 +552,38 @@ class OCREngine:
                     use_doc_orientation_classify=False,
                     use_doc_unwarping=False,
                     use_textline_orientation=False,
-                    # oneDNN is off on purpose: PaddlePaddle 3.3.1 fails on these
-                    # models with "ConvertPirAttribute2RuntimeAttribute not
-                    # support" when it is on (checked 2026-12-02).
-                    enable_mkldnn=False,
+                    enable_mkldnn=self._onednn,
+                    mkldnn_cache_capacity=_config.OCR_ONEDNN_CACHE_CAPACITY,
                     device="gpu:0" if self._use_gpu else "cpu",
                 )
             self._readers[reader_key] = reader
         return self._readers[reader_key]
+
+    def _infer(self, lang_key: str, reader: Any, image: NDArray[np.uint8]) -> Any:
+        """Run one reader; if oneDNN itself fails, try once more without it.
+
+        Every other error is reported as it is. Only a retry that succeeds turns
+        oneDNN off for this engine.
+        """
+        try:
+            return _invoke_paddle_ocr(reader, image)
+        except Exception as first_error:
+            if not self._onednn or not _is_onednn_error(first_error):
+                raise
+            saved_readers = self._readers
+            self._onednn, self._readers = False, {}
+            try:
+                result = _invoke_paddle_ocr(self._get_reader(lang_key), image)
+            except Exception:
+                self._onednn, self._readers = True, saved_readers
+                raise first_error
+            logger.warning(
+                "OCR failed with oneDNN and worked without it; oneDNN is now off, so "
+                "OCR will be much slower. Check that PaddlePaddle matches "
+                "requirements.txt.",
+                exc_info=first_error,
+            )
+            return result
 
     @property
     def readers(self) -> dict[str, Any]:
@@ -630,7 +661,7 @@ class OCREngine:
             if not reader_was_loaded:
                 model_load_time_ms += (time.perf_counter() - load_start) * 1000
             ocr_start = time.perf_counter()
-            result = _invoke_paddle_ocr(reader, image)
+            result = self._infer(lang_key, reader, image)
             ocr_engine_time_ms += (time.perf_counter() - ocr_start) * 1000
             for text, conf, bbox_points in _ocr_result_rows(result):
                 if conf < self.confidence_threshold:

@@ -63,6 +63,10 @@ SOURCE_MODEL_KEYS = {
 class BenchmarkSetupError(RuntimeError):
     """A safe, user-facing reason the local benchmark cannot start."""
 
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
 
 @contextmanager
 def _force_transformers_offline():
@@ -224,7 +228,12 @@ def _aggregate_scenarios(
     return aggregate
 
 
-async def _post_image(client, image_path: Path, source_language: str):
+async def _post_image(
+    client, image_path: Path, source_language: str, ocr_profile: str | None = None
+):
+    data = {"source_language": source_language, "target_language": "en"}
+    if ocr_profile:
+        data["ocr_profile"] = ocr_profile
     response = await client.post(
         "/translate",
         files={
@@ -234,7 +243,7 @@ async def _post_image(client, image_path: Path, source_language: str):
                 mimetypes.guess_type(image_path.name)[0] or "image/png",
             )
         },
-        data={"source_language": source_language, "target_language": "en"},
+        data=data,
     )
     if response.status_code != 200:
         body = response.json()
@@ -243,7 +252,8 @@ async def _post_image(client, image_path: Path, source_language: str):
         raise BenchmarkSetupError(
             f"The local backend rejected a benchmark request ({code}). "
             "Confirm it is ready and its local models are installed; "
-            "the benchmark does not download models."
+            "the benchmark does not download models.",
+            code=code,
         )
     return response.json()
 
@@ -321,6 +331,112 @@ async def _collect_measurements(
     return reports
 
 
+def _peak_memory_mb() -> float | None:
+    """Peak resident memory of this process, without adding a dependency."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class Counters(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+                    (name, ctypes.c_size_t)
+                    for name in (
+                        "PeakWorkingSetSize", "WorkingSetSize",
+                        "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                        "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage",
+                        "PagefileUsage", "PeakPagefileUsage",
+                    )
+                ]
+
+            kernel = ctypes.windll.kernel32
+            kernel.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel.K32GetProcessMemoryInfo.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD
+            ]
+            counters = Counters(cb=ctypes.sizeof(Counters))
+            if not kernel.K32GetProcessMemoryInfo(
+                kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+            ):
+                return None
+            # Committed memory, which paging out cannot hide.
+            return round(counters.PeakPagefileUsage / 1024 / 1024, 1)
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(peak / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
+    except Exception:  # noqa: BLE001 - a missing figure must not fail a benchmark
+        return None
+
+
+async def _collect_chapter(
+    app: Any,
+    image_paths: list[Path],
+    source_language: str,
+    ocr_profile: str | None,
+) -> list[dict[str, Any]]:
+    """Read the pages once as a new chapter, then again as a reload."""
+    import httpx
+
+    transport = httpx.ASGITransport(app=app)
+    pages: list[dict[str, Any]] = []
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://benchmark.local"
+    ) as client:
+        accepted: list[Path] = []
+        for index, image_path in enumerate(image_paths):
+            try:
+                body = await _post_image(client, image_path, source_language, ocr_profile)
+            except BenchmarkSetupError as exc:
+                # A real chapter also holds images the backend refuses (too small).
+                if exc.code != "INVALID_IMAGE":
+                    raise
+                continue
+            accepted.append(image_path)
+            pages.append({
+                "image": f"image_{index + 1:03d}",
+                "num_regions": body.get("num_regions", 0),
+                "first": _safe_scenario(body)["timing"],
+            })
+        if not pages:
+            raise BenchmarkSetupError("The backend accepted none of the images.")
+        for page, image_path in zip(pages, accepted):
+            body = await _post_image(client, image_path, source_language, ocr_profile)
+            page["reload"] = _safe_scenario(body)["timing"]
+            page["reload_hit"] = body.get("cache", {}).get("hit") is True
+    return pages
+
+
+def _summarize_chapter(pages: list[dict[str, Any]]) -> dict[str, Any]:
+    """The first page pays for model loading, so it is reported apart from the rest."""
+    def seconds(values: list[float]) -> dict[str, float] | None:
+        if not values:
+            return None
+        return {
+            "median": round(statistics.median(values) / 1000, 2),
+            "mean": round(statistics.mean(values) / 1000, 2),
+            "p95": round(_percentile_95(values) / 1000, 2),
+            "max": round(max(values) / 1000, 2),
+        }
+
+    rest = [page["first"] for page in pages[1:]]
+    reload = [page["reload"]["request_total_ms"] for page in pages]
+    return {
+        "pages": len(pages),
+        "regions": sum(page["num_regions"] for page in pages),
+        "first_page_seconds": round(pages[0]["first"]["request_total_ms"] / 1000, 2),
+        "later_page_seconds": seconds([t["request_total_ms"] for t in rest]),
+        "later_page_ocr_seconds": seconds([t["ocr_ms"] for t in rest]),
+        "later_page_translation_seconds": seconds([t["translation_ms"] for t in rest]),
+        "chapter_seconds": round(
+            sum(page["first"]["request_total_ms"] for page in pages) / 1000, 1
+        ),
+        "reload_cache_hits": sum(1 for page in pages if page["reload_hit"]),
+        "reload_seconds": round(sum(reload) / 1000, 2),
+        "peak_memory_mb": _peak_memory_mb(),
+    }
+
+
 @contextmanager
 def _temporary_benchmark_cache(main_module: Any):
     from backend.cache import TranslationCache
@@ -359,7 +475,11 @@ def _build_report(
 
 
 def run_benchmark(
-    image_paths: list[Path], source_language: str
+    image_paths: list[Path],
+    source_language: str,
+    *,
+    chapter: bool = False,
+    ocr_profile: str | None = None,
 ) -> dict[str, Any]:
     with _force_transformers_offline():
         try:
@@ -404,16 +524,32 @@ def run_benchmark(
             original_ocr_pipeline = main_module._ocr_pipeline
             try:
                 with _temporary_benchmark_cache(main_module) as benchmark_cache:
-                    reports = asyncio.run(_collect_measurements(
-                        main_module.app,
-                        benchmark_cache,
-                        image_paths,
-                        source_language,
-                    ))
+                    if chapter:
+                        reports = asyncio.run(_collect_chapter(
+                            main_module.app,
+                            image_paths,
+                            source_language,
+                            ocr_profile,
+                        ))
+                    else:
+                        reports = asyncio.run(_collect_measurements(
+                            main_module.app,
+                            benchmark_cache,
+                            image_paths,
+                            source_language,
+                        ))
             finally:
                 main_module._full_pipeline = original_full_pipeline
                 main_module._ocr_pipeline = original_ocr_pipeline
 
+    if chapter:
+        return {
+            "environment": _environment_metadata(),
+            "source_language": source_language,
+            "ocr_profile": ocr_profile or "server default",
+            "summary": _summarize_chapter(reports),
+            "pages": reports,
+        }
     return _build_report(reports, source_language)
 
 
@@ -484,6 +620,21 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--json", action="store_true", help="Write machine-readable JSON"
     )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="Also write the JSON report to this file (stdout can carry library noise)",
+    )
+    parser.add_argument(
+        "--chapter",
+        action="store_true",
+        help="Read the images once in order as a new chapter, then again as a reload",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=("accurate", "fast"),
+        help="OCR profile for --chapter (default: the server's)",
+    )
     return parser
 
 
@@ -492,11 +643,18 @@ def main() -> int:
     args = parser.parse_args()
     try:
         image_paths = _discover_images(args.input)
-        report = run_benchmark(image_paths, args.source)
+        report = run_benchmark(
+            image_paths, args.source, chapter=args.chapter, ocr_profile=args.profile
+        )
     except BenchmarkSetupError as exc:
         parser.exit(2, f"Benchmark unavailable: {exc}\n")
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
     if args.json:
         print(json.dumps(report, indent=2))
+    elif args.chapter:
+        print(json.dumps({k: v for k, v in report.items() if k != "pages"}, indent=2))
     else:
         _print_human_report(report)
     return 0

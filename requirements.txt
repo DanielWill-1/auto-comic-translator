@@ -22,7 +22,11 @@ safetensors==0.8.0
 
 # OCR (production uses PaddleOCR 3.x; PaddleX is installed as its dependency)
 paddleocr==3.7.0
-paddlepaddle==3.3.1
+# Held at 3.2.2 on purpose: 3.3.1 cannot run these models with oneDNN
+# ("ConvertPirAttribute2RuntimeAttribute not support"), which makes CPU OCR about five
+# times slower. Before upgrading, rerun scripts/benchmark.py --chapter and
+# scripts/eval_samples.py (docs/PERFORMANCE.md).
+paddlepaddle==3.2.2
 
 # Image processing
 # Exactly one OpenCV distribution must be installed. PaddleX requires
