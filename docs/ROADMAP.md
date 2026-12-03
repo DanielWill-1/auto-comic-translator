@@ -483,8 +483,8 @@ Phase 3   — Chromium extension MVP                    [~]
             3.5 Overlay renderer                       [x]
             3.6 Translation feed                       [x]
             3.7 Reliability / performance / polish     [~] in progress (C.1-C.5 built, owner browser check pending; C.7 open)
-Phase 4   — Advanced reading quality                  [~] in progress (4.1, 4.2, 4.3 built; owner browser check pending)
-Phase 5   — Productization and general release         [ ] planned
+Phase 4   — Advanced reading quality                  [~] in progress (4.1-4.4 built; owner browser check pending)
+Phase 5   — Release v1.0.0 on GitHub (re-planned 2026-12-03) [ ] planned
 ```
 
 ```text
@@ -643,7 +643,7 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   direction is a page-level guess from the dominant language. No ground truth: evidence is
   synthetic scenes plus looking at real pages.
 
-### Milestone 4.4 — Chapter / Session Architecture [ ]
+### Milestone 4.4 — Chapter / Session Architecture [~]
 
 - **Solves:** work is per image, so a chapter has no shared state: progress is
   lost on reload, images can be processed again, and cache reuse is incidental.
@@ -656,6 +656,26 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   builds on the existing backend SQLite cache and extension session state rather
   than replacing them.
 - **Next:** 4.5.
+
+**4.4 progress (2026-12-03): built and tested; not yet verified in a browser.**
+
+- [x] `extension/lib/chapter-store.js`: chapter identity, one storage record per chapter
+  (image addresses in page order, status, furthest page; no translations), 50-chapter limit.
+- [x] Queue priorities: visible, then resumed, then read-ahead; waiting work is promoted when
+  the reader reaches it. "Translate ahead" (default 2) and "Remember chapters" settings,
+  popup progress, "Retry failed", "Forget this chapter", "Clear all chapter data".
+- [x] Reload resumes pages finished on an earlier visit with the same language and OCR mode,
+  and stops resuming at the first answer that was not a cache hit.
+- [x] D1: results whose only fallbacks are rejected babble are now cached.
+- [x] `scripts/eval_samples.py` snapshots and compares the sample pages.
+- [x] Tests: 357 backend / 429 extension passing, 15/15 real-model integration; sample output
+  identical before and after (26 pages, 132 regions).
+- [ ] **Not verified in a browser** (checks 45-53).
+- [ ] **Known limits:** read-ahead covers only images the site has already loaded (lazy
+  readers limit it); sites whose image addresses change on every load, beyond the common
+  signing parameters that are ignored, will not resume; an in-flight page is never
+  interrupted, so after a long jump the reader can wait for one page; "furthest page" counts
+  pages that came within the preload margin, not strictly on screen.
 
 ### Milestone 4.5 — Advanced Performance Optimization [ ]
 
@@ -684,6 +704,11 @@ discover image → lazy queue → OCR → translate → result → overlay → f
 - **Out of scope:** cloud or paid translation APIs, and rewriting the rest of the
   pipeline. Local-first is a hard constraint, and no specific model change is
   promised at this stage.
+- **Added 2026-12-03 (owner decision D2):** MarianMT was a stopgap, never compared. 4.6
+  starts with a proper comparison of local Hugging Face candidates on a reviewed reference set
+  (chrF++, COMET, blind owner review, CPU cost, license). A model is adopted per language only
+  on a clear win under a permissive license. Plan: `prompt.md` §5; report:
+  `docs/TRANSLATION_MODELS.md`.
 - **Next:** 4.7.
 
 ### Milestone 4.7 — Native-Looking Comic Rendering / Text Cleanup [ ]
@@ -764,150 +789,38 @@ No paid or cloud provider becomes mandatory in Phase 4 or Phase 5. Optional
 external providers may remain a possible future extension only when a user
 explicitly configures them, and they are not part of the Phase 4 core plan.
 
-## Phase 5 — Productization and General Release [ ]
+## Phase 5 — Release v1.0.0 on GitHub [ ]
 
-Phase 5 means the product is functionally done and a normal user can install and
-use it. It is not primarily about new research features: it takes the mature
-Phase 4 system and makes it safe, installable, understandable, maintainable, and
-releasable.
+**Re-planned 2026-12-03 by the project owner.** Phase 5 is a release, not a product
+programme. The project is open source with **no cost to the owner**, so the earlier
+ten-milestone plan (packaged executable, companion app, model manager, auto-updates, store
+distribution, formal audit, broad compatibility matrix) is replaced. Full plan: `prompt.md` §8.
 
-By the end of Phase 5, a non-developer should not need to clone the repository,
-install Python, run `uvicorn`, run a local file server, edit source files, know
-where Paddle models live, use DevTools, or understand OCR model internals.
+**Goal:** a person who is not the developer can install it on Windows, use it and uninstall
+it by following one page of instructions.
 
-### Milestone 5.1 — Production Packaging [ ]
+- **5.1 Freeze and clean up:** version 1.0.0, debug UI behind a setting, permissions review,
+  `PRIVACY.md`, `THIRD_PARTY_LICENSES.md` (including the downloaded models' licenses).
+- **5.2 One-click setup (Windows):** `setup.bat` uses `uv` to fetch Python 3.13 and create the
+  environment, downloads models once, runs a self-test; `start-backend.bat`; optional Startup
+  shortcut; `uninstall.bat`. Requests still never download models.
+- **5.3 Documentation:** `INSTALL.md`, `docs/SETUP_DETAILS.md` (every step also doable by
+  hand), `TROUBLESHOOTING.md`, a short README and `CONTRIBUTING.md`.
+- **5.4 Release:** clean-machine test following only `INSTALL.md`, Edge once, all suites green,
+  tag `v1.0.0`, GitHub Release with the extension zip (installed with "Load unpacked").
 
-- **Goal:** package the local backend and its runtime so users do not configure a
-  Python environment by hand.
-- **Planned:** Windows installer, self-contained Python runtime or packaged
-  executable, backend executable, dependency packaging, a versioned application
-  directory, and uninstall support.
-- **Out of scope:** choosing the final packaging technology.
-- **Next:** 5.2.
+**Decisions (2026-12-03):** no Chrome Web Store (paid); no paid code signing; no installer
+`.exe`; GitHub Releases only; `uv` for Python, with full documentation.
 
-### Milestone 5.2 — Backend Lifecycle Management [ ]
-
-- **Goal:** the user never runs `python.exe -m uvicorn backend.main:app`.
-- **Planned:** start, stop, restart, crash detection, and health checking for the
-  local backend, with a likely shape of desktop/background companion app →
-  local backend → browser extension.
-- **Out of scope:** fixing the final architecture; this is a Phase 5
-  implementation decision.
-- **Next:** 5.3.
-
-### Milestone 5.3 — Model Setup / Model Manager [ ]
-
-- **Goal:** a safe, explicit way to obtain the local OCR and translation models.
-- **Planned:** a model inventory that reports per-language state (Japanese
-  installed, Chinese installed, Korean missing, Traditional Chinese missing),
-  disk-space estimates, download progress, checksum/integrity verification,
-  repair/reinstall, and removal of unused models, driven by an explicit user
-  action.
-- **Out of scope:** silent downloads during a translation request — that stays
-  forbidden, as it is today.
-- **Next:** 5.4.
-
-### Milestone 5.4 — First-Run Setup [ ]
-
-- **Goal:** a guided first-run experience with no developer terminal.
-- **Planned:** welcome → choose languages → install local models → verify backend
-  → install/connect the browser extension → test translation → ready.
-- **Out of scope:** automated account or cloud onboarding.
-- **Next:** 5.5.
-
-### Milestone 5.5 — Production Extension UX [ ]
-
-- **Goal:** the Phase 3 extension UI is development/MVP quality; Phase 5 makes it
-  a product UI.
-- **Planned:** finalize popup, settings, error states, accessibility, status,
-  onboarding, feed, overlays, language controls, and model-readiness information;
-  hide development/debug UI from normal users while keeping optional developer
-  diagnostics behind a deliberate debug mode.
-- **Out of scope:** new translation features.
-- **Next:** 5.6.
-
-### Milestone 5.6 — Browser Distribution [ ]
-
-- **Goal:** normal installation and distribution.
-- **Planned:** Chrome Web Store and Chromium-compatible targets with a manual
-  signed/unpacked fallback for development; review manifest permissions, CSP,
-  packaging, icons and assets, privacy disclosure, versioning, and the extension
-  update strategy.
-- **Out of scope:** claiming store availability before it exists.
-- **Next:** 5.7.
-
-### Milestone 5.7 — Installer / Application Updates [ ]
-
-- **Goal:** defined update behaviour across components.
-- **Planned:** version and compatibility rules for the backend version, extension
-  version, model version, and cache schema version, so an update cannot silently
-  corrupt a cache or mismatch the API contract.
-- **Out of scope:** automatic silent major-version upgrades.
-- **Next:** 5.8.
-
-### Milestone 5.8 — Security / Privacy Release Audit [ ]
-
-- **Goal:** a formal audit before general release.
-- **Planned:** loopback backend exposure, CORS, request limits, extension
-  permissions, model downloads, cache contents, logs, optional provider keys if
-  any ever exist, dependency vulnerabilities, filesystem permissions, and update
-  integrity.
-- **Out of scope:** any change that would make the product cloud-dependent by
-  default; it remains local-first.
-- **Next:** 5.9.
-
-### Milestone 5.9 — Compatibility Testing [ ]
-
-- **Goal:** tested behaviour on realistic sites and environments.
-- **Planned matrix:** Windows 10 and Windows 11; Chrome, Edge, and other
-  Chromium browsers where feasible; Japanese manga, Chinese manhua, Korean
-  manhwa, webtoon long-strip layouts, traditional page layouts, dynamic readers,
-  and lazy-loaded sites.
-- **Out of scope:** claiming support for anything untested.
-- **Next:** 5.10.
-
-### Milestone 5.10 — Release Documentation [ ]
-
-- **Goal:** everything a user or future maintainer needs before Phase 5
-  completion.
-- **Planned:** installation guide, first-run guide, troubleshooting, model
-  storage information, privacy explanation, supported languages, known
-  limitations, performance expectations, uninstall instructions, and developer
-  documentation.
-- **Out of scope:** marketing material.
-- **Next:** Phase 5 completion review.
+**Later, not planned:** store listings, signed installer, tray/companion app, automatic
+updates, model manager UI, macOS/Linux scripts, broad site-compatibility matrix.
 
 ### What "Phase 5 complete" means [ ]
 
-A normal user can use Auto Comic Translator without development knowledge:
-
-```text
-download/install application
-        ↓
-guided model setup
-        ↓
-install extension
-        ↓
-backend starts automatically
-        ↓
-open comic page
-        ↓
-extension detects comic
-        ↓
-translation works
-        ↓
-overlay/feed works
-        ↓
-cache works
-        ↓
-clear errors when something is unavailable
-        ↓
-application can be updated/uninstalled normally
-```
-
-No terminal is required for ordinary operation, no Python commands are run by
-hand, no model directories are located manually, and no repository checkout is
-required.
+Someone who is not the developer downloads the release, runs `setup.bat`, loads the
+extension, opens a comic page and gets translations, with clear errors when something is
+missing, and can uninstall it cleanly, without reading code or typing commands beyond what
+`INSTALL.md` shows.
 
 ## Phase transition rules
 

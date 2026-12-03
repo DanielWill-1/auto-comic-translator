@@ -280,12 +280,18 @@ bump `CACHE_SCHEMA_VERSION` when the cache format or identity schema changes.
 The SQLite file stores image hashes and serialized API results, including OCR
 and translated text, boxes, confidence, status, and timestamps/hit counts. It
 does **not** store raw images, URLs, request headers, or browsing history. Failed
-requests and results containing any `translation_status: "fallback"` are not
-cached. A successful empty-region result is cacheable. SQLite or row corruption
+requests are not cached; for fallback regions see below. A successful empty-region
+result is cacheable. SQLite or row corruption
 is logged locally and treated as a cache miss so translation can continue.
 The database is an ordinary local SQLite file, not encrypted by this feature;
 the text remains readable on disk until cleared. There is no automatic eviction
 yet; entries remain until manually cleared.
+
+**Fallback regions and the cache.** A result containing a region with
+`translation_status: "fallback"` is cached only when every such fallback is repeatable: the
+model's output was rejected as babble on a noisy fragment, so running again would give the
+same answer. A fallback caused by a missing or failing model (or an unresolved language) is
+never cached and is retried on the next request. The response format is unchanged.
 
 With caching enabled, successful `/translate` responses add:
 

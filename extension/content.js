@@ -38,6 +38,8 @@
   const feedApi = globalThis.ACTTranslationFeed;
   const errorInfoApi = globalThis.ACTErrorInfo;
   const statusBadgeApi = globalThis.ACTStatusBadge;
+  // Phase 4.4. Optional: without it the page simply does not remember chapters.
+  const chapterApi = globalThis.ACTChapterStore;
   if (
     !detector ||
     !queueApi ||
@@ -64,6 +66,14 @@
   let debugMode = false;
   let fastMode = false;
   let smartTypesetting = true;
+  let rememberChapters = true;
+  let translateAhead = 2;
+  let chapter = null;
+  // The comic image the reader most recently came near.
+  let readerImage = null;
+  // Set once a resumed image turns out not to be cached: resuming the rest would
+  // translate a whole chapter nobody has scrolled to.
+  let resumeStopped = false;
   let recoveryTimer = null;
   let recoveryDelay = RECOVERY_MIN_MS;
   let recoveredWithoutProgress = false;
@@ -261,6 +271,8 @@
       releaseImage(image);
     }
     translationFeed?.clear();
+    readerImage = null;
+    resumeStopped = false;
     console.info("[ACT] translation results invalidated", { reason });
     discoverExistingImages();
   }
@@ -275,6 +287,140 @@
     lazyObserver?.unobserve(image);
     processedImages.delete(image);
     removeCandidateMark(image);
+    if (readerImage === image) {
+      readerImage = null;
+    }
+  }
+
+  // --- Phase 4.4: chapter state and reading ahead ----------------------------------
+
+  // What a stored outcome was produced with. Another language or model set is a
+  // different translation, so it does not count as done.
+  function currentVariant() {
+    return `${sourceLanguage}|${fastMode ? "fast" : "accurate"}`;
+  }
+
+  function candidateImages() {
+    return [...document.querySelectorAll(`img[${CANDIDATE_ATTRIBUTE}="true"]`)];
+  }
+
+  function imageId(image) {
+    return chapterApi?.imageIdFor(
+      image.currentSrc || image.src,
+      globalThis.location?.href,
+    );
+  }
+
+  // The tracker for the chapter on screen. Readers that change the address without
+  // reloading the page get a new one.
+  function currentChapter() {
+    if (!rememberChapters || !chapterApi) {
+      return null;
+    }
+    const id = chapterApi.chapterIdFor(globalThis.location?.href);
+    if (!id) {
+      return null;
+    }
+    if (chapter?.id !== id) {
+      chapter?.stop();
+      resumeStopped = false;
+      const tracker = chapterApi.createChapterTracker({
+        storage: chrome.storage.local,
+        id,
+        getTitle: () => document.title,
+      });
+      chapter = tracker;
+      void tracker.load().then(() => {
+        if (enabled && chapter === tracker) {
+          candidateImages().forEach(resumeImage);
+        }
+      });
+    }
+    return chapter;
+  }
+
+  // An image translated on an earlier visit is asked for again straight away: the
+  // backend normally answers from its cache, so it need not wait for a scroll.
+  function resumeImage(image) {
+    const id = imageId(image);
+    if (
+      resumeStopped ||
+      !id ||
+      !chapter?.isLoaded() ||
+      translationQueue?.stateOf(image) !== "idle" ||
+      !chapter.doneEarlier(id, currentVariant())
+    ) {
+      return;
+    }
+    translationQueue.enqueue(image, { priority: "resume" });
+  }
+
+  // Record the candidates in page order.
+  function recordChapterImages() {
+    const tracker = currentChapter();
+    if (!tracker) {
+      return;
+    }
+    candidateImages().forEach((image, position) => {
+      const id = imageId(image);
+      if (id) {
+        tracker.see(id, position);
+      }
+    });
+  }
+
+  function recordOutcome(image, status, variant) {
+    const id = imageId(image);
+    if (id) {
+      currentChapter()?.mark(id, status, variant || currentVariant());
+    }
+  }
+
+  // Queue the images that follow the one the reader is at, behind everything the
+  // reader can see.
+  function scheduleReadingAhead() {
+    if (!enabled || !translationQueue) {
+      return;
+    }
+    const images = translateAhead > 0 && readerImage ? candidateImages() : [];
+    const index = images.indexOf(readerImage);
+    const upcoming = index === -1 ? [] : images.slice(index + 1, index + 1 + translateAhead);
+    // Pages queued for where the reader was before are no longer worth the wait.
+    translationQueue.cancelPriority("ahead", upcoming);
+    for (const image of upcoming) {
+      if (translationQueue.stateOf(image) === "idle") {
+        translationQueue.enqueue(image, { priority: "ahead" });
+      }
+    }
+  }
+
+  function noteCandidate(image) {
+    recordChapterImages();
+    resumeImage(image);
+    // A newly loaded image may be one of the pages right after the reader.
+    if (readerImage) {
+      scheduleReadingAhead();
+    }
+  }
+
+  function chapterStatus() {
+    return chapter ? chapter.summary(currentVariant()) : null;
+  }
+
+  function retryFailedImages() {
+    let retried = 0;
+    for (const image of candidateImages()) {
+      const id = imageId(image);
+      const failed =
+        translationQueue?.stateOf(image) === "error" ||
+        (id && chapter?.statusOf(id, currentVariant()) === "failed" &&
+          translationQueue?.stateOf(image) === "idle");
+      if (failed) {
+        requestManualTranslation(image);
+        retried += 1;
+      }
+    }
+    return retried;
   }
 
   function createDebugCard(image) {
@@ -574,6 +720,7 @@
       manual ? "manual" : "auto",
     );
 
+    const variant = currentVariant();
     try {
       const imageBlob = await fetchImageBlob(image, request.controller.signal);
       if (!enabled || activeRequests.get(image) !== request) {
@@ -600,7 +747,7 @@
         requestId: result.requestId,
         regionCount: result.payload.regions.length,
       });
-      return result;
+      return { ...result, variant };
     } catch (error) {
       if (activeRequests.get(image) === request) {
         activeRequests.delete(image);
@@ -641,7 +788,9 @@
       showWaitingBadge(image);
       console.info("[ACT] lazy translation requeued", { kind: detail.error?.kind });
       return;
-    } else if (event === "skipped") {
+    } else if (event === "skipped" && detail.state === "idle") {
+      // Only an image that left the queue loses its badge; asking again for one that is
+      // waiting or being translated changes nothing.
       statusBadges?.hide(image);
     }
 
@@ -657,6 +806,7 @@
       // The feed keeps a compact placeholder so reading order stays intact; it
       // never shows backend error text.
       ensureFeed().updateFailed(image, detail.error);
+      recordOutcome(image, "failed");
       console.warn("[ACT] lazy translation failed", {
         category: info.category,
         kind: detail.error?.kind || "unknown",
@@ -687,6 +837,15 @@
       }
       showOverlayFor(image, detail.result);
       publishToFeed(image, detail.result);
+      recordOutcome(
+        image,
+        detail.result?.payload?.regions?.length === 0 ? "no-text" : "done",
+        detail.result?.variant,
+      );
+      if (detail.priority === "resume" && detail.result?.payload?.cache?.hit === false) {
+        resumeStopped = true;
+        translationQueue?.cancelPriority("resume");
+      }
     }
 
     console.info(`[ACT] lazy translation ${event}`, {
@@ -717,6 +876,12 @@
       return;
     }
     translationQueue.enqueue(image);
+    readerImage = image;
+    const position = candidateImages().indexOf(image);
+    if (position !== -1) {
+      currentChapter()?.reached(position);
+    }
+    scheduleReadingAhead();
   }
 
   function registerCandidateForTranslation(image) {
@@ -799,6 +964,7 @@
     // A previously translated image keeps its stored result across a
     // disable/enable cycle; re-render its overlay instead of retranslating.
     restoreTranslatedImage(image);
+    noteCandidate(image);
     console.info("[ACT] candidate image", {
       width: image.naturalWidth,
       height: image.naturalHeight,
@@ -938,6 +1104,10 @@
     // that already succeeded; overlays are removed immediately and restored
     // from those results when the translator is enabled again.
     translationQueue?.reset({ keepResults: true });
+    chapter?.stop();
+    chapter = null;
+    readerImage = null;
+    resumeStopped = false;
     clearRecoveryTimer();
     recoveryDelay = RECOVERY_MIN_MS;
     recoveredWithoutProgress = false;
@@ -991,27 +1161,49 @@
       .forEach((card) => card.remove());
   }
 
-  // The popup asks for a snapshot of this page's queue.
+  // The popup asks for a snapshot of this page's queue and chapter, and can retry what
+  // failed or drop the chapter's record.
   chrome.runtime.onMessage?.addListener?.((message, sender, sendResponse) => {
-    if (
-      message?.type !== "ACT_GET_PAGE_STATUS" ||
-      sender?.id !== chrome.runtime.id
-    ) {
+    if (sender?.id !== chrome.runtime.id) {
       return false;
     }
-    sendResponse({
-      ok: true,
-      enabled,
-      paused: translationQueue?.isPaused() === true,
-      counts: translationQueue?.counts() ?? { ...EMPTY_COUNTS },
-    });
+    if (message?.type === "ACT_GET_PAGE_STATUS") {
+      const status = {
+        ok: true,
+        enabled,
+        paused: translationQueue?.isPaused() === true,
+        counts: translationQueue?.counts() ?? { ...EMPTY_COUNTS },
+      };
+      const summary = chapterStatus();
+      if (summary) {
+        status.chapter = summary;
+      }
+      sendResponse(status);
+    } else if (message?.type === "ACT_RETRY_FAILED") {
+      sendResponse({ ok: true, retried: retryFailedImages() });
+    } else if (message?.type === "ACT_FORGET_CHAPTER") {
+      translationQueue?.cancelPriority("resume");
+      void (chapter ? chapter.forget() : Promise.resolve()).then(() =>
+        sendResponse({ ok: true }),
+      );
+      return true;
+    }
     return false;
   });
+
+  function aheadCount(value) {
+    return Number.isInteger(value) && value >= 0 && value <= 5 ? value : 2;
+  }
 
   let settingsRevision = 0;
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") {
       return;
+    }
+    // "Clear all chapter data" removed this chapter's record: do not write it back.
+    if (chapter && changes[chapter.key] && changes[chapter.key].newValue === undefined) {
+      chapter.stop();
+      translationQueue?.cancelPriority("resume");
     }
     if (
       ![
@@ -1022,6 +1214,8 @@
         "debugMode",
         "fastMode",
         "smartTypesetting",
+        "rememberChapters",
+        "translateAhead",
       ].some((key) => Object.hasOwn(changes, key))
     ) {
       return;
@@ -1045,6 +1239,23 @@
       // Applies to images translated from now on; finished translations are
       // still valid translations, so nothing is invalidated.
       fastMode = changes.fastMode.newValue === true;
+    }
+    if (Object.hasOwn(changes, "translateAhead")) {
+      translateAhead = aheadCount(changes.translateAhead.newValue);
+      scheduleReadingAhead();
+    }
+    if (Object.hasOwn(changes, "rememberChapters")) {
+      rememberChapters = changes.rememberChapters.newValue !== false;
+      if (rememberChapters) {
+        if (enabled) {
+          recordChapterImages();
+        }
+      } else {
+        // The stored records stay until the popup's "Clear all chapter data".
+        chapter?.stop();
+        chapter = null;
+        translationQueue?.cancelPriority("resume");
+      }
     }
     if (Object.hasOwn(changes, "sourceLanguage")) {
       const value = changes.sourceLanguage.newValue;
@@ -1076,10 +1287,14 @@
       debugMode: false,
       fastMode: false,
       smartTypesetting: true,
+      rememberChapters: true,
+      translateAhead: 2,
     })
     .then((settings) => {
       if (initialRevision === settingsRevision) {
         smartTypesetting = settings.smartTypesetting !== false;
+        rememberChapters = settings.rememberChapters !== false;
+        translateAhead = aheadCount(settings.translateAhead);
         sourceLanguage = settings.sourceLanguage || "auto";
         backendUrl = settings.backendUrl || "http://127.0.0.1:8000";
         fastMode = settings.fastMode === true;

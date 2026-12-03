@@ -188,6 +188,8 @@ test("corrupted stored settings fall back to safe defaults", async () => {
     debugMode: false,
     fastMode: false,
     smartTypesetting: true,
+    rememberChapters: true,
+    translateAhead: 2,
   });
 });
 
@@ -341,4 +343,39 @@ test("greyed-out languages follow Fast mode", async () => {
   assert.equal(fast.ko.available, false);
   const accurate = languageAvailability(languagesForMode(profiles, false, null));
   assert.equal(accurate.ko.available, true);
+});
+
+// --- chapter settings and status (Phase 4.4) -----------------------------------------------
+
+test("translate ahead accepts only the offered choices", async () => {
+  const writes = installChrome();
+  const { saveSetting } = await lib("settings.js");
+  for (const good of [0, 1, 2, 4]) await saveSetting("translateAhead", good);
+  for (const bad of [3, -1, "2", null, 100]) {
+    await assert.rejects(saveSetting("translateAhead", bad), /pages to translate ahead/);
+  }
+  await assert.rejects(saveSetting("rememberChapters", "yes"), /chapter setting/);
+  assert.ok(writes);
+});
+
+test("a corrupted translate-ahead value falls back to the default", async () => {
+  installChrome({ translateAhead: 99, rememberChapters: "no" });
+  const { loadSettings } = await lib("settings.js");
+  const settings = await loadSettings();
+  assert.equal(settings.translateAhead, 2);
+  assert.equal(settings.rememberChapters, true);
+});
+
+test("the chapter line reads naturally and offers only what applies", async () => {
+  const { formatChapterStatus } = await lib("popup-status.js");
+  assert.equal(formatChapterStatus(null), null);
+  assert.equal(formatChapterStatus({ total: 0 }), null);
+  assert.deepEqual(formatChapterStatus({ total: 1, translated: 1 }), {
+    text: "Chapter: 1 of 1 image translated",
+    canRetry: false,
+    canForget: true,
+  });
+  const forgotten = formatChapterStatus({ total: 0, forgotten: true });
+  assert.match(forgotten.text, /Chapter forgotten/);
+  assert.equal(forgotten.canForget, false);
 });

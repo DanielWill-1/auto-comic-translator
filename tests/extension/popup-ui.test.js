@@ -83,6 +83,7 @@ async function openPopup({
   scanFails = false,
   grant = true,
   sendMessage,
+  tabMessage,
   ready = { api_version: "1", ocr_languages: ["ko", "ja", "zh", "zh-Hant"],
     ocr_profiles: { accurate: ["ko", "ja", "zh", "zh-Hant"], fast: ["ko", "ja", "zh", "zh-Hant"] },
     ocr_profile: "accurate" },
@@ -102,7 +103,7 @@ async function openPopup({
   };
 
   const store = { enabledSites: sites, ...settings };
-  const calls = { permission: [], messages: [], scripts: [], stored: [] };
+  const calls = { permission: [], messages: [], scripts: [], stored: [], tab: [] };
   const chrome = {
     runtime: {
       id: "ext",
@@ -118,12 +119,17 @@ async function openPopup({
           calls.stored.push(values);
           Object.assign(store, values);
         },
+        remove: async (keys) => {
+          for (const key of [keys].flat()) delete store[key];
+        },
       },
     },
     tabs: {
       query: async () => [{ id: 11, url: tabUrl }],
-      sendMessage: async () => {
-        throw new Error("Receiving end does not exist");
+      sendMessage: async (tabId, message) => {
+        calls.tab.push(message);
+        if (!tabMessage) throw new Error("Receiving end does not exist");
+        return tabMessage(message);
       },
     },
     scripting: {
@@ -548,5 +554,70 @@ test("flipping the text-fitting switch saves it", async () => {
     assert.deepEqual(popup.calls.stored.at(-1), { smartTypesetting: false });
     await popup.change("#smart-typesetting", true);
     assert.deepEqual(popup.calls.stored.at(-1), { smartTypesetting: true });
+  });
+});
+
+// --- chapter progress and settings (Phase 4.4) -------------------------------------------
+
+const pageWith = (chapter) => (message) =>
+  message.type === "ACT_GET_PAGE_STATUS"
+    ? { ok: true, enabled: true, paused: false, counts: {}, chapter }
+    : { ok: true };
+
+const SUMMARY = { total: 12, translated: 7, noText: 1, failed: 2, furthest: 8, forgotten: false };
+
+test("the chapter's progress is shown with retry and forget", async () => {
+  await withPopup({ tabMessage: pageWith(SUMMARY) }, (popup) => {
+    assert.equal(popup.el("#chapter-block").hidden, false);
+    assert.equal(
+      popup.el("#chapter-text").textContent,
+      "Chapter: 7 of 12 images translated · 1 without text · 2 failed",
+    );
+    assert.equal(popup.el("#chapter-retry").hidden, false);
+    assert.equal(popup.el("#chapter-forget").hidden, false);
+  });
+});
+
+test("a page without a chapter shows nothing about one", async () => {
+  await withPopup({}, (popup) => {
+    assert.equal(popup.el("#chapter-block").hidden, true);
+  });
+  await withPopup({ tabMessage: pageWith(undefined) }, (popup) => {
+    assert.equal(popup.el("#chapter-block").hidden, true);
+  });
+});
+
+test("retry and forget are sent to the page", async () => {
+  await withPopup({ tabMessage: pageWith(SUMMARY) }, async (popup) => {
+    await popup.click("#chapter-retry");
+    await popup.click("#chapter-forget");
+    const types = popup.calls.tab.map((message) => message.type);
+    assert.ok(types.includes("ACT_RETRY_FAILED"));
+    assert.ok(types.includes("ACT_FORGET_CHAPTER"));
+  });
+});
+
+test("clearing all chapter data removes chapter records and nothing else", async () => {
+  const settings = { "actChapter:a": {}, "actChapter:b": {}, fastMode: true };
+  await withPopup({ settings }, async (popup) => {
+    popup.store.get = undefined;
+    const area = globalThis.chrome.storage.local;
+    area.get = async (query) => (query === null ? { ...popup.store } : { ...query, ...popup.store });
+    await popup.click("#clear-chapters");
+    assert.equal(popup.store["actChapter:a"], undefined);
+    assert.equal(popup.store["actChapter:b"], undefined);
+    assert.equal(popup.store.fastMode, true);
+    assert.equal(popup.el("#save-feedback").textContent, "Chapter data cleared");
+  });
+});
+
+test("the chapter settings load and save", async () => {
+  await withPopup({ settings: { translateAhead: 4, rememberChapters: false } }, async (popup) => {
+    assert.equal(popup.el("#translate-ahead").value, "4");
+    assert.equal(popup.el("#remember-chapters").checked, false);
+    popup.el("#translate-ahead").value = "0";
+    popup.el("#translate-ahead").fire("change");
+    await popup.change("#remember-chapters", true);
+    assert.deepEqual(popup.calls.stored, [{ translateAhead: 0 }, { rememberChapters: true }]);
   });
 });

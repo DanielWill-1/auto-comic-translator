@@ -415,3 +415,19 @@ test("another site's image server does not leak across enabled sites", async () 
   assert.deepEqual(result, { ok: false, reason: "permission" });
   assert.equal(calls.length, 0);
 });
+
+test("a registration made with an older script list is replaced on repair", async () => {
+  const { enableSite, syncRegistrations } = await lib("site-registry.js");
+  const { CONTENT_SCRIPT_FILES, scriptIdFor } = await lib("sites.js");
+  const { chrome, state } = createChrome({ granted: [`${READER}/*`] });
+  await enableSite(chrome, { origin: READER });
+  const id = scriptIdFor(READER);
+  state.scripts.get(id).js = ["lib/image-detector.js", "content.js"];
+
+  const result = await syncRegistrations(chrome);
+  assert.equal(result.registered, 1);
+  assert.deepEqual(state.scripts.get(id).js, [...CONTENT_SCRIPT_FILES]);
+
+  const again = await syncRegistrations(chrome);
+  assert.equal(again.registered, 0, "an up-to-date registration is left alone");
+});

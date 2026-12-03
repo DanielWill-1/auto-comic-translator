@@ -157,7 +157,18 @@ export async function syncRegistrations(chromeApi) {
   if (stale.length > 0) {
     await chromeApi.scripting.unregisterContentScripts({ ids: stale });
   }
-  const present = new Set(ours.map((script) => script.id));
+  // A registration keeps the file list it was made with, so one made by an earlier
+  // version of the extension is replaced.
+  const outdated = ours
+    .filter((script) => wanted.has(script.id) && Array.isArray(script.js))
+    .filter((script) => script.js.join("|") !== CONTENT_SCRIPT_FILES.join("|"))
+    .map((script) => script.id);
+  if (outdated.length > 0) {
+    await chromeApi.scripting.unregisterContentScripts({ ids: outdated });
+  }
+  const present = new Set(
+    ours.map((script) => script.id).filter((id) => !outdated.includes(id)),
+  );
   const missing = [];
   for (const site of sites) {
     // A site whose permission was revoked in the browser's own settings cannot run.

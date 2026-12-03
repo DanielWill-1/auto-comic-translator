@@ -1,7 +1,7 @@
 /*
  * Phase 3.4 — bounded lazy translation queue.
  *
- * Small, dependency-free FIFO queue with per-image state tracking. It owns no
+ * Small, dependency-free queue (FIFO within a priority) with per-image state tracking. It owns no
  * DOM knowledge and no backend knowledge: the caller supplies `runTask(image)`
  * (the existing Phase 3.3 translation path) and `isEligible(image)`.
  *
@@ -16,6 +16,12 @@
  * the image is NOT marked failed. It goes back to the front of the queue and the
  * queue pauses, so one outage does not turn every following image into a failure.
  * The caller resumes the queue once the backend answers again.
+ *
+ * Phase 4.4: waiting images have a priority. `visible` (the default: the reader is at or
+ * near the image, or asked for it) runs before `resume` (translated on an earlier visit,
+ * so normally a backend cache hit), which runs before `ahead` (pages the reader has not
+ * reached). Work already running is never interrupted. Asking again at a higher priority
+ * moves a waiting image forward; asking at a lower one changes nothing.
  */
 (() => {
   const STATE = Object.freeze({
@@ -27,6 +33,8 @@
   });
 
   const DEFAULT_MAX_CONCURRENT = 1;
+  // Lower runs first.
+  const PRIORITY = Object.freeze({ visible: 0, resume: 1, ahead: 2 });
 
   // Returned by a task that decided not to translate (image detached, source
   // changed, translator disabled). The queue returns the image to `idle`
@@ -52,6 +60,7 @@
     let results = new WeakMap();
     let epochs = new WeakMap();
     let manualFlags = new WeakMap();
+    let priorities = new WeakMap();
     let pending = [];
     let inFlight = new Set();
     let active = 0;
@@ -91,11 +100,31 @@
       return manualFlags.get(image) === true;
     }
 
-    function notify(event, image, detail) {
-      onEvent(event, { image, manual: isManual(image), ...detail });
+    function priorityOf(image) {
+      return priorities.get(image) || "visible";
     }
 
-    function enqueue(image, { manual = false } = {}) {
+    function notify(event, image, detail) {
+      onEvent(event, {
+        image,
+        manual: isManual(image),
+        priority: priorityOf(image),
+        ...detail,
+      });
+    }
+
+    // Behind everything waiting at the same or a higher priority.
+    function place(image) {
+      const rank = PRIORITY[priorityOf(image)];
+      const index = pending.findIndex((entry) => PRIORITY[priorityOf(entry)] > rank);
+      if (index === -1) {
+        pending.push(image);
+      } else {
+        pending.splice(index, 0, image);
+      }
+    }
+
+    function enqueue(image, { manual = false, priority = "visible" } = {}) {
       if (!image) {
         return false;
       }
@@ -106,6 +135,11 @@
         return false;
       }
       if (state === STATE.QUEUED || state === STATE.PROCESSING) {
+        if (state === STATE.QUEUED && PRIORITY[priority] < PRIORITY[priorityOf(image)]) {
+          priorities.set(image, priority);
+          pending = pending.filter((entry) => entry !== image);
+          place(image);
+        }
         notify("skipped", image, {
           manual,
           state,
@@ -123,8 +157,9 @@
       }
 
       manualFlags.set(image, manual);
+      priorities.set(image, PRIORITY[priority] === undefined ? "visible" : priority);
       setState(image, STATE.QUEUED);
-      pending.push(image);
+      place(image);
       inFlight.add(image);
       notify("queued", image, { state: STATE.QUEUED });
       pump();
@@ -231,6 +266,18 @@
       return true;
     }
 
+    // Drop every waiting (not running) image of one priority, except those in `keep`.
+    function cancelPriority(priority, keep = []) {
+      const kept = new Set(keep);
+      let dropped = 0;
+      for (const image of [...pending]) {
+        if (priorityOf(image) === priority && !kept.has(image) && cancel(image)) {
+          dropped += 1;
+        }
+      }
+      return dropped;
+    }
+
     // Drop all knowledge of an image (used when its source changes or it is
     // removed). In-flight work for that image is invalidated so it cannot
     // write a stale result back into the queue.
@@ -256,11 +303,13 @@
           setState(image, STATE.IDLE);
         }
         manualFlags = new WeakMap();
+        priorities = new WeakMap();
       } else {
         states = new WeakMap();
         results = new WeakMap();
         epochs = new WeakMap();
         manualFlags = new WeakMap();
+        priorities = new WeakMap();
         tally = { queued: 0, processing: 0, success: 0, error: 0 };
       }
       inFlight = new Set();
@@ -284,6 +333,8 @@
       maxConcurrent: limit,
       enqueue,
       cancel,
+      cancelPriority,
+      priorityOf,
       forget,
       reset,
       pause,

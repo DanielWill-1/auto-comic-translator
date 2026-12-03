@@ -225,8 +225,12 @@ def build_cache_identity(
     )
 
 
-def is_cacheable_result(result: object) -> bool:
-    """Accept complete successful API results, including valid empty results."""
+def is_cacheable_result(result: object, *, allow_fallback: bool = False) -> bool:
+    """Accept complete successful API results, including valid empty results.
+
+    ``allow_fallback`` also accepts regions with ``translation_status: "fallback"``. The
+    caller must only pass it for fallbacks that would repeat (see ``put``).
+    """
     if not isinstance(result, dict) or not _REQUIRED_RESULT_FIELDS.issubset(result):
         return False
     if result.get("api_version") != API_VERSION:
@@ -257,7 +261,8 @@ def is_cacheable_result(result: object) -> bool:
     for region in regions:
         if not isinstance(region, dict) or not _REQUIRED_REGION_FIELDS.issubset(region):
             return False
-        if region.get("translation_status") != "ok":
+        status = region.get("translation_status")
+        if status != "ok" and not (allow_fallback and status == "fallback"):
             return False
         if not isinstance(region.get("original_text"), str):
             return False
@@ -347,7 +352,8 @@ class TranslationCache:
                     result = json.loads(row["result_json"])
                 except (json.JSONDecodeError, TypeError, UnicodeDecodeError):
                     result = None
-                if not row_matches or not is_cacheable_result(result):
+                # A stored fallback was vetted by `put`, so it is valid to read back.
+                if not row_matches or not is_cacheable_result(result, allow_fallback=True):
                     logger.warning(
                         "Ignoring corrupt or incompatible translation cache row"
                     )
@@ -367,8 +373,18 @@ class TranslationCache:
             logger.warning("Translation cache read failed; treating as miss: %s", exc)
             return None
 
-    def put(self, identity: CacheIdentity, result: dict[str, Any]) -> bool:
-        if not self.enabled or not is_cacheable_result(result):
+    def put(
+        self,
+        identity: CacheIdentity,
+        result: dict[str, Any],
+        *,
+        repeatable_fallbacks: bool = False,
+    ) -> bool:
+        """Store a result. Fallback regions are refused unless the caller states they are
+        repeatable (rejected babble), never when a model was missing or failed."""
+        if not self.enabled or not is_cacheable_result(
+            result, allow_fallback=repeatable_fallbacks
+        ):
             return False
         try:
             result_json = _canonical_json(result)

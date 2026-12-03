@@ -448,6 +448,7 @@ test("the popup can read this page's queue counts", async () => {
     enabled: true,
     paused: false,
     counts: { queued: 0, processing: 0, success: 1, error: 0 },
+    chapter: { total: 1, translated: 1, failed: 0, noText: 0, furthest: 0, forgotten: false },
   });
 });
 

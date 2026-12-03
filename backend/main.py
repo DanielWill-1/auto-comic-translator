@@ -45,6 +45,7 @@ from backend.full_pipeline import (
     FullPipeline,
     FullPipelineResult,
     full_pipeline_result_to_dict,
+    fallbacks_are_repeatable,
 )
 from backend.ocr import (
     OCREngine,
@@ -600,7 +601,9 @@ def _run_translation_with_cache(
     result = full_pipeline_result_to_dict(pipeline_result)
     serialization_time_ms = (time.perf_counter() - serialization_start) * 1000
     cache_write_start = time.perf_counter()
-    _translation_cache.put(identity, result)
+    _translation_cache.put(
+        identity, result, repeatable_fallbacks=fallbacks_are_repeatable(pipeline_result)
+    )
     cache_write_time_ms = (time.perf_counter() - cache_write_start) * 1000
     pipeline_timings = pipeline_result.timings
     return _TranslationOutcome(

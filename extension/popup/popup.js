@@ -1,3 +1,4 @@
+import "../lib/chapter-store.js";
 import { DISPLAY_MODES, SOURCE_LANGUAGES } from "../lib/constants.js";
 import { checkHealth, fetchReadiness } from "../lib/api.js";
 import { loadSites } from "../lib/site-registry.js";
@@ -10,6 +11,7 @@ import {
 } from "../lib/sites.js";
 import {
   fastModeAvailability,
+  formatChapterStatus,
   formatPageStatus,
   languageAvailability,
   languageNote,
@@ -46,6 +48,13 @@ const siteHint = document.querySelector("#site-hint");
 const siteError = document.querySelector("#site-error");
 const siteCount = document.querySelector("#site-count");
 const siteList = document.querySelector("#site-list");
+const chapterBlock = document.querySelector("#chapter-block");
+const chapterText = document.querySelector("#chapter-text");
+const chapterRetry = document.querySelector("#chapter-retry");
+const chapterForget = document.querySelector("#chapter-forget");
+const translateAheadSelect = document.querySelector("#translate-ahead");
+const rememberChaptersInput = document.querySelector("#remember-chapters");
+const clearChaptersButton = document.querySelector("#clear-chapters");
 
 function addOptions(select, options) {
   for (const { value, label } of options) {
@@ -105,21 +114,51 @@ async function refreshReadiness(baseUrl) {
   applyReadiness();
 }
 
-// Ask the active tab's content script what it is doing. A page without one (a
-// browser page, or a site the extension is not enabled on) simply has no answer.
-async function refreshPageStatus() {
-  let status = null;
+// A message to the active tab's content script. A page without one (a browser page,
+// or a site the extension is not enabled on) simply has no answer.
+async function askPage(message) {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id !== undefined) {
-      status = await chrome.tabs.sendMessage(tab.id, { type: "ACT_GET_PAGE_STATUS" });
+      return await chrome.tabs.sendMessage(tab.id, message);
     }
   } catch {
-    status = null;
+    // No content script on this page.
   }
+  return null;
+}
+
+function showChapter(summary) {
+  const view = formatChapterStatus(summary);
+  chapterBlock.hidden = view === null;
+  chapterText.textContent = view?.text ?? "";
+  chapterRetry.hidden = view?.canRetry !== true;
+  chapterForget.hidden = view?.canForget !== true;
+}
+
+// Ask the active tab's content script what it is doing.
+async function refreshPageStatus() {
+  const status = await askPage({ type: "ACT_GET_PAGE_STATUS" });
   const { text, tone } = formatPageStatus(status);
   pageStatusText.textContent = text;
   pageStatusText.dataset.tone = tone;
+  showChapter(status?.ok === true ? status.chapter : null);
+}
+
+async function chapterAction(type, done) {
+  const reply = await askPage({ type });
+  showSaveFeedback(reply?.ok === true ? done : "The page did not answer");
+  await refreshPageStatus();
+}
+
+async function clearChapterData() {
+  try {
+    await globalThis.ACTChapterStore.clearAllChapters(chrome.storage.local);
+    showSaveFeedback("Chapter data cleared");
+  } catch {
+    showSaveFeedback("Could not clear chapter data");
+  }
+  await refreshPageStatus();
 }
 
 // --- This site (C.3) ---------------------------------------------------------------
@@ -326,6 +365,8 @@ async function initialize() {
     debugModeInput.checked = settings.debugMode;
     fastModeInput.checked = settings.fastMode;
     smartTypesettingInput.checked = settings.smartTypesetting;
+    translateAheadSelect.value = String(settings.translateAhead);
+    rememberChaptersInput.checked = settings.rememberChapters;
     backendInput.value = settings.backendUrl;
     void refreshSite();
     void refreshPageStatus();
@@ -371,6 +412,26 @@ fastModeInput.addEventListener("change", () => {
   persistPreference("fastMode", fastModeInput.checked);
   // The installed languages can differ between the two model sets.
   applyReadiness();
+});
+
+translateAheadSelect.addEventListener("change", () => {
+  persistPreference("translateAhead", Number(translateAheadSelect.value));
+});
+
+rememberChaptersInput.addEventListener("change", () => {
+  persistPreference("rememberChapters", rememberChaptersInput.checked);
+});
+
+chapterRetry.addEventListener("click", () => {
+  void chapterAction("ACT_RETRY_FAILED", "Retrying failed images");
+});
+
+chapterForget.addEventListener("click", () => {
+  void chapterAction("ACT_FORGET_CHAPTER", "Chapter forgotten");
+});
+
+clearChaptersButton.addEventListener("click", () => {
+  void clearChapterData();
 });
 
 debugModeInput.addEventListener("change", () => {

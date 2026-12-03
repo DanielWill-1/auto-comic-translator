@@ -57,6 +57,17 @@
         <p id="page-status-text" class="page-status-text" role="status" aria-live="polite" data-tone="idle">
           Checking…
         </p>
+        <div id="chapter-block" hidden>
+          <p id="chapter-text" class="page-status-text" role="status" aria-live="polite"></p>
+          <div class="site-actions">
+            <button id="chapter-retry" class="text-button" type="button" hidden>
+              Retry failed
+            </button>
+            <button id="chapter-forget" class="text-button" type="button" hidden>
+              Forget this chapter
+            </button>
+          </div>
+        </div>
       </section>
 
       <section class="settings-section" aria-label="Translation settings">
@@ -110,6 +121,29 @@
           </div>
           <label class="switch" aria-label="Fast mode">
             <input id="fast-mode" type="checkbox" aria-describedby="fast-mode-note">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="field-row">
+          <label for="translate-ahead">Translate ahead</label>
+          <select id="translate-ahead" aria-describedby="translate-ahead-note">
+            <option value="0">Off</option>
+            <option value="1">1 page</option>
+            <option value="2">2 pages</option>
+            <option value="4">4 pages</option>
+          </select>
+          <p id="translate-ahead-note" class="field-hint">Translates the pages after the one you are reading, so they are ready sooner.</p>
+        </div>
+
+        <div class="setting-row toggle-row">
+          <div class="setting-copy">
+            <label for="remember-chapters">Remember chapters</label>
+            <p>Keeps each chapter's progress on this device, so translations come back quickly after a reload.</p>
+            <button id="clear-chapters" class="text-button" type="button">Clear all chapter data</button>
+          </div>
+          <label class="switch" aria-label="Remember chapters">
+            <input id="remember-chapters" type="checkbox">
             <span class="switch-track" aria-hidden="true"></span>
           </label>
         </div>

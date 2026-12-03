@@ -37,6 +37,7 @@
         "lib/status-badge.js",
         "lib/translation-feed.js",
         "lib/translation-api.js",
+        "lib/chapter-store.js",
         "content.js"
       ],
       "run_at": "document_idle"

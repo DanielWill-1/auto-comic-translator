@@ -553,13 +553,57 @@ function createEnvironment(options = {}) {
     // Most tests describe the development card, so Developer mode is on unless a
     // test turns it off.
     debugMode: true,
+    // Reading ahead is off so that tests about lazy translation see only the images
+    // they bring near the viewport; the chapter tests turn it on.
+    translateAhead: 0,
     ...(options.storage || {}),
   };
   const changeListeners = [];
+  const storageWrites = [];
+  const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  const failStorage = () => {
+    if (options.brokenStorage) {
+      throw new Error("storage unavailable");
+    }
+  };
+  const emitChanges = (changes) => {
+    for (const listener of changeListeners) {
+      listener(changes, "local");
+    }
+  };
+  // Enough of chrome.storage.local: get(defaults | key | null), set, remove.
+  const storageArea = {
+    get: async (query) => {
+      if (query === null || typeof query === "string") {
+        failStorage();
+        if (query === null) {
+          return copy(storage);
+        }
+        return Object.hasOwn(storage, query) ? { [query]: copy(storage[query]) } : {};
+      }
+      return { ...query, ...copy(storage) };
+    },
+    set: async (values) => {
+      failStorage();
+      storageWrites.push(copy(values));
+      Object.assign(storage, copy(values));
+    },
+    remove: async (keys) => {
+      failStorage();
+      const changes = {};
+      for (const key of [keys].flat()) {
+        if (Object.hasOwn(storage, key)) {
+          changes[key] = { oldValue: storage[key] };
+          delete storage[key];
+        }
+      }
+      emitChanges(changes);
+    },
+  };
 
   const chromeStub = {
     storage: {
-      local: { get: async (defaults) => ({ ...defaults, ...storage }) },
+      local: storageArea,
       onChanged: {
         addListener: (listener) => changeListeners.push(listener),
       },
@@ -601,7 +645,10 @@ function createEnvironment(options = {}) {
     btoa: globalThis.btoa,
     crypto: globalThis.crypto,
     document,
-    location: { origin: options.pageOrigin || "http://127.0.0.1:8080" },
+    location: {
+      origin: options.pageOrigin || "http://127.0.0.1:8080",
+      href: options.pageHref || `${options.pageOrigin || "http://127.0.0.1:8080"}/reader.html`,
+    },
     chrome: chromeStub,
     Element: FakeElement,
     Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
@@ -629,6 +676,7 @@ function createEnvironment(options = {}) {
   load("lib/overlay-renderer.js");
   load("lib/status-badge.js");
   load("lib/translation-feed.js");
+  load("lib/chapter-store.js");
   sandbox.ACTTranslationApi = translationApi;
   load("content.js");
 
@@ -648,6 +696,28 @@ function createEnvironment(options = {}) {
     flush,
     healthCalls,
     workerFetchCalls,
+    storage,
+    storageWrites,
+    storageArea,
+    // Send the content script a message, as the popup does, and await its answer.
+    message(message, sender = { id: "test-extension" }) {
+      return new Promise((resolve) => {
+        let waiting = false;
+        const respond = (value) =>
+          resolve(value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+        for (const listener of runtimeListeners) {
+          waiting = listener(message, sender, respond) === true || waiting;
+        }
+        if (!waiting) {
+          setTimeout(() => resolve(undefined), 0);
+        }
+      });
+    },
+    chapterRecords() {
+      return Object.entries(storage)
+        .filter(([key]) => key.startsWith("actChapter:"))
+        .map(([, value]) => JSON.parse(JSON.stringify(value)));
+    },
     async ready() {
       await flush();
     },

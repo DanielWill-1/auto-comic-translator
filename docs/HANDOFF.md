@@ -564,6 +564,25 @@ Bugs found and fixed on the way (documented because they were mine or silent):
 Not fixed (see ROADMAP 4.3 known limits): black-band or non-white gutters give one panel;
 noise on artwork may be read before dialogue; unbubbled adjacent columns stay separate regions.
 
+## Phase 4.4 — chapter state and reading ahead (2026-12-03)
+
+Extension: `lib/chapter-store.js` (new), priorities in `lib/translation-queue.js`
+(`visible` < `resume` < `ahead`, `cancelPriority`), chapter wiring in `content.js`
+(`ACT_RETRY_FAILED`, `ACT_FORGET_CHAPTER`, `chapter` in `ACT_GET_PAGE_STATUS`), popup
+controls, settings `rememberChapters` and `translateAhead`. Backend: `TranslationResult` and
+`TranslatedRegion` carry an internal `fallback_reason`; `TranslationCache.put` accepts
+repeatable fallbacks (`fallbacks_are_repeatable`). Tooling: `scripts/eval_samples.py`.
+
+Design points worth knowing:
+
+- Resume covers only outcomes loaded from storage, never ones recorded in the current view
+  (otherwise any `src` attribute rewrite re-requested the image; two existing tests caught it).
+- The first resumed answer that is not a cache hit cancels the rest, so a cleared backend
+  cache or a pipeline-version bump cannot retranslate a whole chapter nobody scrolled to.
+- `syncRegistrations` now replaces a site registration whose script list is outdated.
+- Fixed on the way: asking again for an image already being translated removed its
+  "Translating…" badge.
+
 ## Next action
 
 1. **Owner:** reload the unpacked extension and run the "Phase 4.1 checks" in
@@ -577,7 +596,12 @@ noise on artwork may be read before dialogue; unbubbled adjacent columns stay se
    pipeline-version bump, so old results are not reused.
 5. **4.3 checks** (39-44 in the same file): is the feed in story order on a manga page, and
    does a panel-heavy page read right to left? Restart the backend first.
-6. Then **4.4 — chapter / session architecture**.
+6. **4.4 checks** (45-53): reload, read-ahead, popup progress.
+7. Per the owner (2026-12-03), these checks are run together after 4.7. Next build: **4.5**.
 
 Phase 5 is documented as planned only in [`ROADMAP.md`](ROADMAP.md) and must not start
 before the Phase 4 → Phase 5 condition there is met.
+
+**Update 2026-12-03:** the plan for 4.4-4.7 and a much smaller Phase 5 (a GitHub release
+with a `uv`-based setup script; no store, no paid tooling) is in [`../prompt.md`](../prompt.md),
+with the owner's decisions D1-D5. The owner will verify 4.1-4.7 together at the Phase 4 gate.

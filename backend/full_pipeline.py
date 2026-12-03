@@ -20,6 +20,8 @@ class TranslatedRegion:
     translation_time_ms: float
     source_language: str | None = None
     translation_status: str = "ok"  # "ok" | "fallback"
+    # See TranslationResult.fallback_reason. Used only to decide what may be cached.
+    fallback_reason: str | None = None
     # Phase 4.2: available area around the text (speech bubble / text area), in original
     # image pixels, or None.
     bubble: dict[str, int] | None = None
@@ -154,6 +156,7 @@ class FullPipeline:
                 translation_time_ms=trans_r.processing_time_ms,
                 source_language=lang,
                 translation_status=trans_r.status,
+                fallback_reason=getattr(trans_r, "fallback_reason", None),
                 bubble=getattr(ocr_r, "bubble", None),
                 panel=getattr(ocr_r, "panel", None),
             ))
@@ -223,6 +226,19 @@ class FullPipeline:
         if not scores:
             return "unknown"
         return max(scores, key=lambda k: (scores[k], k))
+
+
+def fallbacks_are_repeatable(result: FullPipelineResult) -> bool:
+    """Whether every fallback region would fall back again for the same image.
+
+    True for a result with no fallback at all. A result is only worth caching when this
+    holds: a fallback caused by a missing or failing model must be retried, one caused by
+    the input itself (babble on noise) would just be recomputed identically.
+    """
+    return all(
+        region.translation_status == "ok" or region.fallback_reason == "babble"
+        for region in result.regions
+    )
 
 
 def full_pipeline_result_to_dict(

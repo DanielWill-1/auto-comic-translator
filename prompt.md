@@ -1,456 +1,403 @@
-# Auto Comic Translator — Environment Upgrade, Known-Issue Fixes, Phase 3.7
+# Auto Comic Translator — Working Brief: Phase 4.4 → Phase 5 (Release)
 
-Plan written: 2026-12-02. Supersedes the Phase 4/5 documentation brief (done in
-commit `8901a17`; still available in git history).
+Written: 2026-12-03. Replaces the previous brief (environment upgrade, Phase 3.7, 4.1-4.3),
+which is in git history at commit `4983f45`.
 
-## STATUS (updated 2026-12-02)
+How to use this file: work top to bottom, one milestone at a time. Update the STATUS block
+when a milestone changes state. Read `SESSION_HANDOFF.md` first if you are new to the project.
 
-```text
-Part A  Python 3.13 environment         [x] done      (A.4 PaddleOCR 2.x removal: done)
-Part B  Known issues                    [x] done      (B.1 gone on new runtime; B.2 fixed)
-Part C  Phase 3.7                       [x] done      (owner reports it works in Chromium; Edge not tested)
-Part D  Documentation                   [x] kept up to date
-Part E  Phase 3 -> 4 gate               [x] recorded in docs/ROADMAP.md (owner report was a summary, not an itemised checklist)
-
-PHASE 4.1  Smart typesetting            [~] BUILT; NOT yet verified in a browser (checks 27-32)
-PHASE 4.2  Bubble / text area detection [~] BUILT + 268 backend / 370 extension tests; NOT yet verified in a browser (checks 33-38)
-           brief: docs/ROADMAP.md "Milestone 4.2", handoff: docs/HANDOFF.md "Phase 4.2", API: regions[].bubble
-           also: translation output cap + babble fallback (the slowest pages were translating noise)
-PHASE 4.3  Panels + reading order       [~] BUILT + 331 backend / 377 extension / 15 integration tests; NOT yet verified in a browser (checks 39-44)
-           brief: docs/ROADMAP.md "Milestone 4.3", API: regions[].panel + layout
-           also: fixed line-join order and the proximity fallback merging far-apart lines
-           next: owner runs the 4.1-4.3 checks, then 4.4 (chapter/session architecture)
-```
-
-What happened, in short (evidence in `docs/HANDOFF.md` and `docs/PERFORMANCE.md`):
-
-- **A:** `.venv` is Python 3.13.15, PaddleOCR 3.7.0, PaddlePaddle 3.3.1, torch 2.15.0
-  CPU, transformers 5.25.0 (Marian models verified), one OpenCV, exact pins in
-  `requirements*.txt`. Old venv kept at `.venv-py311/`. `/ready` lists all four
-  languages. pytest 125 passed / 15 skipped, extension tests 86 passed.
-  **Open concern for C.6:** explicit `ja`/`zh` OCR is much slower than on the
-  old 2.9.1 venv (warm `ja` 1.6 s -> 11.3 s) because PaddleOCR 3.x runs larger
-  PP-OCRv6 medium models; see `docs/PERFORMANCE.md` for numbers and leads
-  (`enable_mkldnn=False`, smaller models need owner approval to download).
-- **A.4 done:** the 2.x code path is removed; the legacy reader result shape is
-  still accepted for test doubles. `OCREngine` now defaults to `use_gpu=False`.
-- **Speed:** oneDNN crashes on PaddlePaddle 3.3.1 and threads do not help. Opt-in
-  `ACT_OCR_PROFILE=fast` (PP-OCRv6 small / PP-OCRv5 mobile det) is 2.3-4.6x faster
-  with some accuracy loss; `accurate` stays the default. Numbers in
-  `docs/PERFORMANCE.md`.
-- **B.1:** the single-process integration crash does not occur any more (13 passed,
-  twice). No workaround needed.
-- **B.2:** auto-mode merge fixed (script-aware duplicate ranking, 0.5 floor for
-  foreign-script regions, weighted page language, kanji-only labelling). Weak
-  script-less fragments are still kept on purpose. `CACHE_PIPELINE_VERSION` is 2.
-- Also fixed: `scripts/benchmark.py` refused to run on PaddleOCR 3.x.
-
-- **C (2026-12-02):** backend-offline pause/resume with backoff, error categories,
-  per-image badge with Retry, popup page status and language availability,
-  Developer-mode gate, feed keyboard/reduced-motion/contrast, hidden-image skip.
-  Found and fixed: failed images never reached the feed; the overlay layer had no
-  top/left (unconfirmed on a real page).
-- **C.3 + Fast mode (2026-12-02):** per-site opt-in from the popup (one browser prompt
-  for the site and its image servers, persistent registered scripts, worker fetches
-  CDN images only for enabled origins), and a Fast mode switch backed by a per-request
-  `ocr_profile`. Also: wrong-reader letter/digit junk is dropped in auto mode.
-  **Next: owner browser check on the fixture and one real site, then C.7.** See
-  `docs/HANDOFF.md`.
-
-Everything below is the original plan; Parts A and B are kept for the record.
-
----
-
-This is the working brief for finishing **Phase 3**. Work through the parts **in
-order**. Each part ends with acceptance criteria; do not start the next part
-until the current one meets them (or the project owner explicitly says to move
-on).
-
----
-
-# WHERE THE PROJECT IS (verified 2026-12-02)
+## STATUS (updated 2026-12-03)
 
 ```text
-Phase 1   — Core OCR + translation prototype          [x]
-Phase 2   — Comic processing pipeline                 [x]
-Phase 2.5 — Backend hardening                         [x]
-Phase 3   — Chromium extension MVP                    [~]
-            3.1 – 3.6                                  [x] manually verified 2026-10-01
-            3.7 Reliability / performance / polish     [ ] ← THIS BRIEF
-Phase 4   — Advanced reading quality                  [ ] planned only
-Phase 5   — Productization and general release        [ ] planned only
+DONE (committed in 4983f45)
+  Phase 1-3.6   backend, extension, overlay, feed           [x] verified by owner 2026-10-01
+  Phase 3.7     reliability, fast mode, per-site opt-in     [x] owner: "works" in Chromium; Edge untested
+  Phase 4.1     smart typesetting                           [~] built, owner check deferred to Phase 4 gate
+  Phase 4.2     bubble / text-area detection                [~] built, owner check deferred to Phase 4 gate
+  Phase 4.3     panels + reading order                      [~] built, owner check deferred to Phase 4 gate
+
+TO DO (this brief)
+  Phase 4.4     chapter / session state                     [~] built (checks 45-53 at the gate)
+  Phase 4.5     performance for a whole chapter             [ ] next
+  Phase 4.6     translation model comparison + context      [ ]
+  Phase 4.7     clean bubble rendering (hide source text)   [ ]
+  GATE 4 -> 5   owner verifies everything 4.1-4.7           [ ] owner
+  Phase 5       release v1.0.0 on GitHub (deliberately small) [ ]
+
+DECISIONS D1-D5 answered by the owner 2026-12-03 (see section 9).
 ```
 
-Baseline checks run on 2026-12-02, before any change:
-
-- `node --test "tests/extension/*.test.js"` → **86 passed, 0 failed**
-- `.venv` `pytest -q` → **102 passed, 15 skipped** (skips = opt-in real-model tests)
-
-Already done (do NOT redo):
-
-- Auto mode runs each distinct OCR model set once (`_reader_model_signature()`),
-  49.6 s → 15.0 s on a Chinese sample.
-- Auto mode labels regions by the script of the recognized text, not the reader key.
-- Missing readers are skipped in auto mode; explicit languages return
-  `503 OCR_READERS_UNAVAILABLE`.
-
-Open problems this brief addresses:
-
-1. **Split Python environment.** The project `.venv` is Python **3.11.0** with
-   PaddleOCR **2.9.1** (only `ja`/`zh` models available → Korean returns 503). The
-   global Python 3.11 has PaddleOCR **3.7.0** with all four languages. The venv
-   also carries conflicting packages (`opencv-python` 4.11 **and**
-   `opencv-contrib-python` 4.10 **and** `opencv-python-headless` 4.11; `paddlex`
-   3.7.2 next to `paddleocr` 2.9.1; CUDA `torch` although `TranslationConfig.device`
-   is `"cpu"`).
-2. **Integration tests crash in one process** (PaddleX native access violation,
-   `exit=139`, after several model sets are built in one process).
-3. **Auto-mode false positives.** The Korean reader can add a low-confidence,
-   Korean-labelled junk region on non-Korean pages.
-4. **Phase 3.7 not started.** Includes a finding from this review: the content
-   script only matches `http://127.0.0.1:8080/*` (the test fixture), and images are
-   fetched from the page context, so **the extension cannot run on real comic
-   sites yet.**
+Last automated results (after 4.4, 2026-12-03): backend 357 passed / 15 skipped, extension 429
+passed, real-model integration 15 passed. Sample evaluation (26 pages, 132 regions, 4
+fallbacks): identical output before and after 4.4.
 
 ---
 
-# HARD RULES (apply to every part)
+# 1. WHERE WE STOPPED
 
-- Local-first stays: no cloud inference, telemetry, accounts, or paid providers.
-- **Requests never download models.** Model files already present locally are
-  the only models used. Installing Python packages during Part A is allowed;
-  downloading new OCR/translation model files is **not** without the owner's
-  explicit approval.
-- API v1 stays frozen unless a genuine compatibility defect is found. Any change
-  must be additive and documented in `docs/API.md`.
-- Do not start Phase 4 or Phase 5 work. Do not add Phase 4 modules, placeholders,
-  or tests.
-- Do not lower `OCR_CONFIDENCE_THRESHOLD` (0.15) globally.
-- No new dependency without a written reason in the final report.
-- Every behavior change gets automated tests. Run the full suites after each part.
-- Never claim a manual browser check passed unless the project owner reported it.
-- Don't rewrite historical verification records in the docs; add new records.
+- Phase 4.1-4.3 are built and tested by automation and on the sample screenshots in `datas/`,
+  never in a live browser. **The owner decided (2026-12-03) to verify once, after 4.7**, not
+  after each milestone.
+- Consequence of that decision: 4.4-4.7 stack on unverified work. To keep problems traceable,
+  every milestone must keep an **off switch** and add its **manual checks** to
+  `dev/test-site/README.md`, so the owner can bisect at the gate (turn stages off one by one).
+- Open known limits carried forward (details: `SESSION_HANDOFF.md` §6.3, `docs/ROADMAP.md`):
+  bubbles found for ~60% of regions; noise on artwork still creates junk regions; results that
+  contain a `fallback` region are never cached (so such pages are retranslated every time);
+  panels fail safe to one panel on black-band pages; MarianMT is weak on fragments.
 
----
+# 2. HARD RULES (every milestone)
 
-# PART A — UPGRADE `.venv` TO THE NEWEST WORKING PYTHON
-
-## A.0 Decision: Python 3.13
-
-PyPI wheel check on 2026-12-02 (`pip index versions … --platform win_amd64`):
-
-| Package | Py 3.12 | Py 3.13 | Py 3.14 |
-|---|---|---|---|
-| paddlepaddle | 3.3.1 | 3.3.1 | **no wheel** |
-| paddleocr | 3.7.0 | 3.7.0 | 3.7.0 |
-| torch | 2.15.0 | 2.15.0 | 2.15.0 |
-| transformers | 5.25.0 | 5.25.0 | 5.25.0 |
-| numpy | 2.5.5 | 2.5.5 | 2.5.5 |
-| opencv-python | 5.1.0.95 | 5.1.0.95 | 5.1.0.95 |
-
-**Python 3.14 is blocked by PaddlePaddle → target Python 3.13.** Fallback: 3.12
-(`C:\Python312` and uv `3.12.10` are already installed). Re-run the wheel check
-first; if paddlepaddle now ships 3.14 wheels, report it and ask before choosing.
-
-Python 3.13 is not installed yet. `uv` 0.12.9 is available:
-`uv python install 3.13`.
-
-## A.1 Keep a rollback
-
-- Rename the current `.venv` to `.venv-py311` (do not delete it). Confirm
-  `.gitignore` excludes it; add it if not.
-- Record the old environment: `.venv-py311\Scripts\python -m pip freeze >
-  <scratch>/freeze-py311.txt` (not committed).
-
-## A.2 Create the new environment
-
-- `uv venv --python 3.13 .venv` (or `py -3.13 -m venv .venv`).
-- Target stack (resolve the latest compatible, then **pin exact versions**):
-  - `paddlepaddle` 3.3.x, `paddleocr` 3.7.x (pulls `paddlex`)
-  - `torch` latest **CPU** wheel from PyPI (the backend runs on `device="cpu"`;
-    the cu121 build is unnecessary). Note it in the report if GPU should come back.
-  - `transformers` / `tokenizers` / `sentencepiece` / `safetensors` /
-    `huggingface_hub` / `accelerate`: try latest 5.x first. **Verify the
-    MarianMT models in `models/marian-{ko,ja,zh}-en` load and translate.** If
-    5.x breaks Marian loading or output, pin the latest working 4.x and record why.
-  - `numpy` 2.x (paddle 3.3 supports it).
-  - Exactly **one** OpenCV distribution. Use whatever `paddlex` requires
-    (`opencv-contrib-python`); remove the others.
-  - `fastapi`, `uvicorn[standard]`, `python-multipart`, `Pillow`, `requests`: latest.
-- Dev requirements: `pytest`, `httpx`, `tqdm` latest. `torchvision` must match
-  the new `torch`. `easyocr` and `deep-translator` are experiments only: keep
-  them if they install cleanly on 3.13, otherwise move them to a comment saying
-  they are unsupported on the current runtime.
-- Rewrite `requirements.txt` and `requirements-dev.txt` with the exact resolved
-  pins and a header comment: `# Python 3.13, verified 2026-12-xx`.
-
-## A.3 Models (no downloads)
-
-PaddleOCR 3.x reads `C:\Users\danie\.paddlex\official_models\`, which already
-holds `PP-OCRv6_medium_det`, `PP-OCRv6_medium_rec`, `PP-OCRv5_server_det`,
-`korean_PP-OCRv5_mobile_rec`. Marian models live in the repo's `models/`.
-Nothing new should be needed. If anything asks for a download, **stop and ask**.
-
-## A.4 Remove the PaddleOCR 2.x code path (after A.5 is green)
-
-`backend/ocr.py` branches on `_paddleocr_major_version()` and still supports
-2.x (`~/.paddleocr/whl`, `maybe_download` patching). Once the pinned runtime is
-3.x and the suite is green:
-
-- Remove the 2.x-only branches and make 3.x the only supported OCR runtime.
-  Startup with PaddleOCR < 3 should fail with a clear setup error, not a 500.
-- Update `tests/test_ocr_compat.py` and any 2.x fixtures accordingly.
-- Keep `is_reader_available()` local-files-only and the no-download guarantee.
-
-This is a recommended cleanup. If it turns out larger than expected, stop after
-A.5, report, and leave the 2.x path in place.
-
-## A.5 Acceptance criteria
-
-- `.venv\Scripts\python --version` → 3.13.x
-- `pip check` → no broken requirements
-- `pytest -q` → same or more passing than the baseline (102 passed), no new failures
-- `node --test "tests/extension/*.test.js"` → 86 passed
-- `python -m compileall backend scripts` → clean
-- Backend started from `.venv` → `/ready` reports
-  `"ocr_languages": ["ko","ja","zh","zh-Hant"]`
-- Real `POST /translate` round trips succeed for `ko`, `ja`, `zh`, and `auto`
-  using the samples in `datas/`
-- Opt-in integration tests pass (per group if B.1 isn't done yet)
-- `scripts/benchmark.py` cold/warm/cache-hit numbers recorded and compared with
-  `docs/PERFORMANCE.md`. A slowdown of more than ~20% must be reported, not hidden.
-- README setup instructions updated (Python 3.13, `uv`/venv commands). The
-  "Environment split" section in `docs/HANDOFF.md` is replaced by a short note
-  that the split is resolved.
+- Local-first: no cloud inference, telemetry, accounts or paid providers.
+- **Translation requests never download models.** Downloading happens only in an explicit
+  setup step (Phase 5) the user runs on purpose.
+- API v1 stays frozen. Changes are **additive and nullable** and documented in `docs/API.md`.
+- Every heuristic stage has an **off switch** (env var or setting) that restores the previous
+  behaviour exactly, and a failure inside it falls back instead of failing the request.
+- Bump `CACHE_PIPELINE_VERSION` whenever the pipeline's output changes.
+- Every behaviour change gets automated tests. After each milestone run **all three suites**
+  (backend, extension, real-model integration) and the sample evaluation (§3, step 0).
+- No new dependency without a written reason (and a license check: no non-commercial licenses).
+- Never claim a manual browser check passed unless the owner reported it.
+- Don't rewrite historical records in the docs; add new ones.
+- On Windows, write non-ASCII files with file tools, not shell heredocs (they corrupted files).
+- Restart the backend after backend changes; check what is listening on port 8000 before
+  trusting a result.
+- **Don't over-engineer.** Build the smallest version that solves the stated problem; record
+  bigger ideas under "later" instead of building them.
 
 ---
 
-# PART B — FIX THE KNOWN ISSUES
+# 3. PHASE 4.4 — CHAPTER / SESSION STATE
 
-## B.1 Integration tests crash in a single process
+**Problem.** Work is per image. Reloading a chapter shows nothing until each image is sent
+again; there is no sense of progress through a chapter; images below the viewport are only
+translated when scrolled to, so the reader waits on every page.
 
-1. **Re-test first under the new runtime:**
-   `pytest tests/integration/test_real_pipeline.py -m integration -q`.
-   PaddlePaddle 3.3 may have fixed the native fault. If it passes, record that
-   and stop here.
-2. If it still crashes, make isolation automatic so one command runs the whole
-   integration suite:
-   - Preferred: a `conftest.py` mechanism (or a small `scripts/run_integration.py`)
-     that runs each model-family group in its own subprocess and aggregates
-     the results/exit code. `pytest-forked` is not an option (no `fork` on
-     Windows).
-   - Do not mask the crash inside application code. The served app already
-     builds its readers once and is not affected.
-3. Document the single command in README and `docs/HANDOFF.md`.
+**What already exists (build on it, don't replace it).** The backend SQLite cache returns a
+repeated image in ~40-50 ms, so reload is already cheap on the backend. The extension has a
+lazy queue (`translation-queue.js`, 1 concurrent), a feed, and settings in
+`chrome.storage.local`.
 
-Acceptance: one documented command runs all 13+ integration tests on this
-machine and reports pass/fail correctly (a deliberately failing test must
-make it exit non-zero).
+### Step 0 — make the sample evaluation durable (small tooling, do first)
+The real-page evaluation scripts used for 4.2/4.3 lived in a temp folder. Commit one script,
+`scripts/eval_samples.py`: run the full pipeline over `datas/**` (or a chosen subset), print per
+page region count, order, panel, bubble count, statuses and translations, and timings, and
+write a JSON snapshot. Used after every milestone to compare before/after. No new dependency.
 
-## B.2 Auto-mode false positives from other readers
+### Build
+1. **Chapter identity.** A chapter is the page URL without its fragment (and without known
+   tracking query parameters). Images are identified by their resolved `src` URL; the
+   backend's image hash stays the true cache key.
+2. **Chapter record** in `chrome.storage.local`: chapter id, title, languages, image list in
+   DOM order with status per image (`pending / done / failed / no-text`), last-visited time,
+   and the furthest image read. **No translation results are stored in the extension**; the
+   backend cache already holds them.
+3. **Resume on reload/revisit.** Images marked `done` are re-requested at once (cache hits,
+   fast) so overlays appear without waiting for scroll.
+4. **Translate ahead.** When the reader is on image N, queue N+1..N+k (default k = 2,
+   setting) at low priority behind visible images. This is the visible speed win for 4.4.
+5. **Progress.** Popup shows "chapter: 12 / 40 translated, 1 failed"; a "retry failed" button;
+   a "forget this chapter" button.
+6. **Housekeeping.** Keep at most 50 chapter records (least recently visited dropped). A
+   "clear all chapter data" control in settings.
+7. **Cache reuse policy (D1, decided).** Cache results whose fallbacks come from the babble
+   guard (deterministic); never cache results whose fallbacks come from a missing or failed
+   model (transient). Needs an internal fallback reason; the public
+   `translation_status` stays as it is.
 
-Problem: in auto mode every installed reader runs; the Korean reader can
-produce a low-confidence Hangul-labelled region on a Japanese/Chinese page,
-which is then translated with the Korean model.
+### Out of scope
+Accounts, sync, server-side chapter storage, chapter navigation across different URLs
+(next/previous chapter links), storing images.
 
-1. **Reproduce first.** Find the sample(s) in `datas/japanes/` or
-   `datas/chinese/` that show the issue and record the offending regions (text,
-   confidence, bbox, reader). Add a unit test with fake reader output that
-   reproduces it.
-2. Fix it **in auto mode only** (`OCREngine.recognize`):
-   - **Cross-reader duplicate suppression:** when regions from different
-     readers overlap strongly (e.g. IoU ≥ 0.5, tune with evidence), keep one:
-     prefer the region whose script matches the page's dominant language, then
-     the higher confidence.
-   - **Minority-script floor:** a region whose script differs from the page's
-     dominant language is kept only if its confidence clears a stricter
-     auto-only threshold (start around 0.5; choose with evidence). Add it to
-     `backend/config.py` as a named constant.
-   - Mixed-language pages with real high-confidence text in two scripts must
-     keep both.
-3. Explicit `source_language` behavior must not change at all.
-
-Acceptance: new unit tests cover duplicate suppression, the minority floor,
-genuinely mixed pages, and explicit mode being unchanged. A real auto request
-on the reproducing sample no longer yields the junk Korean region, and every
-Korean sample still resolves to `ko` with its regions intact. Update the
-caveat in `docs/HANDOFF.md`.
-
----
-
-# PART C — PHASE 3.7 RELIABILITY AND POLISH
-
-Goal: the Phase 3 MVP behaves predictably when things go wrong, works on real
-comic sites the user opts into, and is accessible. It is still an MVP; final
-product UX is Phase 5.5.
-
-Do the milestones in this order.
-
-## C.1 Failure handling
-
-Current behavior: queue errors are terminal for automatic queueing (no retry
-storm) and can be retried manually; requests time out at 60 s; the feed shows a
-compact "Translation unavailable" entry.
-
-Add:
-
-- **Backend offline detection.** When a request fails because the backend is
-  unreachable, pause the lazy queue instead of marking every following image as
-  failed. Poll `/health` with backoff (e.g. 2 s → 30 s cap) and resume when it
-  answers. Images already marked failed for "offline" go back to queued.
-- **Error categories** mapped to short user-facing messages (no raw backend
-  text): offline, timeout, OCR readers unavailable (503
-  `OCR_READERS_UNAVAILABLE`, naming the language), image cannot be read
-  (fetch/CORS/size), backend error (5xx), invalid response.
-- **Per-image status badge** on the image overlay layer: processing / failed
-  (with a Retry button) / no text found. Keyboard-accessible, removed with the
-  overlay, `textContent` only.
-- **Popup status:** connection state, queue counts (queued / done / failed) for
-  the active tab.
-- Keep: no automatic retries for non-offline errors, `MAX_CONCURRENT_TRANSLATIONS
-  = 1`.
-
-## C.2 Settings
-
-- Popup reads `/ready` `ocr_languages` and marks source languages not
-  installed as unavailable (disabled with an explanation), so the user isn't sent
-  to a 503.
-- Settings changes apply live (language/backend URL invalidation already
-  exists; verify the overlay toggle and enable/disable do too).
-- Validate stored settings defensively (already partly done in
-  `lib/settings.js`); add tests for corrupted storage values.
-
-## C.3 Real-site support (opt-in per site)
-
-The largest item. Today `manifest.json` limits the content script to
-`http://127.0.0.1:8080/*` and `content.js` `fetchImageBlob()` fetches with page
-credentials from the content-script context, which cross-origin comic CDNs will
-block (CORS, hotlink/Referer checks).
-
-Design to implement (confirm with the owner before coding if any part changes):
-
-- **Per-site opt-in:** popup button "Enable on this site". Uses
-  `optional_host_permissions` (`https://*/*`, `http://*/*`) requested at click
-  time for that origin only, and `chrome.scripting.registerContentScripts` to
-  inject for enabled origins. Popup lists enabled sites with "Remove". The
-  `127.0.0.1:8080` fixture stays enabled by default for development.
-- **Image bytes:** fetch order:
-  1. already-decoded image → canvas (works only if not tainted);
-  2. content-script `fetch` (same-origin);
-  3. service-worker `fetch` with host permission for the image's origin
-     (request that origin's permission as part of the opt-in when it differs,
-     e.g. a CDN).
-  Report a clear "image cannot be read" error if all fail. Never send cookies to
-  the backend; the backend still only receives image bytes.
-- Keep the `host_permissions` for the backend loopback URL only.
-- **Privacy:** nothing is injected into a site the user did not enable.
-
-Acceptance: unit tests for the permission/registration logic and the fetch
-fallback order (mocked `chrome.*`); fixture still works; the owner verifies on
-at least one real manga/manhwa site of their choosing (record which, by type
-not URL, if they prefer).
-
-## C.4 Development UI cleanup
-
-- The Phase 3.3 debug card and Alt+Click result card become **off by default**
-  behind a `debugMode` setting (popup → "Developer options"). Alt+Click
-  translate stays available.
-- No debug-only strings visible to normal users.
-
-## C.5 Accessibility
-
-- Overlays: translated text readable by screen readers (e.g. `role="note"` /
-  `aria-label` on the layer mentioning "Translation"), not just decoration.
-- Feed panel: keyboard-operable open/close, focus moves into the panel on open
-  and back to the toggle on close, `Escape` closes, entries reachable by Tab.
-- Visible focus styles; contrast ≥ 4.5:1 for overlay and feed text; respects
-  `prefers-reduced-motion` for any smooth scrolling.
-- Popup: every control labelled (mostly done), status messages in `aria-live`.
-
-## C.6 Obvious performance inefficiencies (not Phase 4.5)
-
-Only cheap, measured wins, e.g.:
-
-- skip re-encoding: send the original bytes when the format is already
-  accepted, avoid base64 round trips if the message path allows binary;
-- don't fetch/translate images that become hidden or are replaced before their
-  turn (verify the queue's skip-on-detach covers `display:none`);
-- verify cache hits on page reload (same image → backend cache hit) and
-  report the timing.
-
-Anything needing model/runtime changes belongs to Phase 4.5. Record before/after numbers.
-
-## C.7 Browser compatibility
-
-- Load the unpacked extension in **Chrome** and **Edge** (both Chromium); note
-  the minimum version required by the APIs used (`scripting.registerContentScripts`,
-  `optional_host_permissions`) in `manifest.json` (`minimum_chrome_version`).
-- Firefox/Safari are out of scope for Phase 3.
-- Bump `manifest.json` `version` to `0.2.0` when Phase 3.7 is complete.
-
-## C.8 Phase 3.7 acceptance
-
-- All extension tests pass, with new tests for C.1–C.6.
-- `pytest` green; integration suite green via the single command from B.1.
-- Owner runs the updated manual checklist in `dev/test-site/README.md` in Chrome
-  (and Edge if available) and on one real site, and reports the result.
-- No new raw backend error text, request IDs, or bboxes reach the normal UI.
+### Acceptance
+- Tests: chapter id normalisation; record create/update/eviction; resume requests only
+  `done` images first; translate-ahead never starves visible images; progress counts; forget
+  and clear; storage failures don't break translation. Backend: D1 caching rules.
+- Off switch: setting "Translate ahead" off and "Remember chapters" off restore 4.3 behaviour.
+- Manual checks added (45+): reload a half-read chapter, see overlays return quickly, see
+  progress in the popup, scroll and notice the next page is ready.
 
 ---
 
-# PART D — DOCUMENTATION
+# 4. PHASE 4.5 — PERFORMANCE FOR A WHOLE CHAPTER
 
-Update as each part lands (not all at the end):
+**Problem.** A dense manga page takes ~8-25 s end to end on CPU (OCR is most of it); a
+40-page chapter is minutes. With translate-ahead (4.4) the target becomes: **the next page is
+usually ready before the reader reaches it.**
 
-- `docs/ROADMAP.md`: Phase 3.7 checklist with `[x]`/`[ ]` per C-milestone; add a
-  "Phase 3.7 validation record"; mark the Phase 3 → Phase 4 gate items.
-- `docs/HANDOFF.md`: current state, environment (Python 3.13), resolved issues,
-  next action.
-- `README.md`: setup on Python 3.13, the integration-test command, how to enable
-  the extension on a site.
-- `docs/PERFORMANCE.md`: new-runtime benchmark next to the old numbers.
-- `docs/API.md`: only if an additive API change was made.
-- `dev/test-site/README.md`: manual checks for offline/resume, retry, per-site
-  opt-in, debug mode, keyboard/feed accessibility.
+### Approach: measure first, then take the cheapest wins
+1. **Benchmark a chapter.** Extend `scripts/benchmark.py` (or `eval_samples.py`) with a
+   chapter mode: N sample pages in sequence, cold and warm, explicit language vs auto, accurate
+   vs fast. Record in `docs/PERFORMANCE.md` (keep cold / warm / cache hit / auto / explicit
+   separate, as today).
+2. **Candidate wins, in order (stop when the target is met):**
+   - Skip images with no text quickly (cheap detection pass or size/aspect gates) so
+     decorative images don't occupy the queue.
+   - Downscale very large images before OCR to a tested maximum side, mapping boxes back.
+   - Reuse preprocessing between bubble detection, layout and OCR (decode once).
+   - Batch translation across all regions of a page (partly done in 4.2), and keep models warm.
+   - Allow 2 concurrent requests when the machine has the cores (`ACT_MAX_CONCURRENT_INFERENCE`
+     already exists): measure, don't assume.
+   - Only if still short: try ONNX Runtime or int8 quantization for MarianMT (translation is
+     the cheap part, so likely not needed), then for OCR.
+3. Any adopted change must show the measured gain and unchanged output on the samples
+   (`eval_samples.py` diff), or a documented, accepted quality trade-off.
 
----
+If 4.6 adopts a different translation model, rerun the chapter benchmark afterwards: the
+budget set here applies to it.
 
-# PART E — PHASE 3 → PHASE 4 GATE
+### Out of scope
+GPU support as a requirement, switching OCR engines, rewriting the pipeline.
 
-Phase 3 is complete when all of these are true and recorded in `docs/ROADMAP.md`:
-
-```text
-[ ] Python 3.13 environment is the only project environment, tests green
-[ ] integration suite runs with one command
-[ ] auto-mode false-positive fix verified on real samples
-[ ] 3.7 reliability work finished (C.1–C.7)
-[ ] overlay ownership, lazy queue, feed stable (no regressions)
-[ ] real Chromium verification complete (fixture + one real site)
-[ ] major Phase 3 regression tests passing
-```
-
-Then, and only then, Phase 4 starts at **4.1 Smart Typesetting** with its own brief.
-
----
-
-# CHECKPOINTS THAT NEED THE PROJECT OWNER
-
-Stop and ask at these points:
-
-1. Before Part A if paddlepaddle now supports Python 3.14 (version choice).
-2. If anything in Part A wants to download model files.
-3. If transformers 5.x breaks Marian (accept the 4.x pin?).
-4. Before coding C.3 if the per-site design above has to change.
-5. Manual browser verification after C.8 (only the owner can confirm).
+### Acceptance
+Chapter benchmark before/after in `docs/PERFORMANCE.md`; all suites green; sample output
+unchanged or differences explained.
 
 ---
 
-# EXPECTED REPORT AFTER EACH PART
+# 5. PHASE 4.6 — TRANSLATION QUALITY: MODEL COMPARISON + CONTEXT
 
-1. What changed (files and why).
-2. Commands run and their exact results (test counts, `/ready` output, timings).
-3. Anything skipped or deferred, and why.
-4. New dependencies or version pins and why.
-5. What the owner needs to check manually.
-6. Updated status line, e.g.
-   `Part A [x] · Part B [~] · 3.7: C.1 [ ] C.2 [ ] …`
+**Problem.** Two separate problems:
+1. **The model was never compared.** MarianMT (`Helsinki-NLP/opus-mt-{ja,ko,zh}-en`) was picked
+   to get something working, not because it was measured to be the best local option. It is
+   weak on short, casual, fragmentary comic dialogue.
+2. **Each region is translated alone**: sentences split across bubbles come out in pieces,
+   names and terms drift.
+
+The model question comes first: whether a better model handles context natively changes how
+much of the context work is needed.
+
+### 5.1 Reference set (build first; everything below is scored on it)
+- **About 150 lines: 50 Japanese, 50 Korean, 50 Chinese**, taken from the OCR output of the
+  samples in `datas/` (so they include real OCR noise and fragments), plus a few multi-bubble
+  sequences in reading order (to test context later).
+- Each line gets a reference English translation. Claude drafts, **the owner reviews**: the
+  references decide the winner, so they must not simply favour one model's style.
+- Stored in `tests/data/translation_reference/` as JSON (source, language, reference, the
+  sample page it came from, and a sequence id for multi-bubble runs).
+- Tag each line: `dialogue / short / sfx / name / fragment`, so results can be read per kind.
+
+### 5.2 Proper model comparison (owner decision D2: yes, do it properly)
+A standalone evaluation script, `scripts/compare_translators.py`. It is **not** part of the
+pipeline and its dependencies go in `requirements-dev.txt` only. It translates the reference
+set with each candidate and writes a report.
+
+**Candidates.** Search Hugging Face at evaluation time for the newest options. The groups to cover:
+
+| Group | Examples to look for (verify they exist and check the license on the model card) |
+|---|---|
+| Baseline | current `Helsinki-NLP/opus-mt-ja-en`, `-ko-en`, `-zh-en` |
+| Bigger OPUS-MT | `Helsinki-NLP/opus-mt-tc-big-*` variants for these pairs, where they exist |
+| Multilingual MT | `facebook/m2m100_418M` / `m2m100_1.2B`; `facebook/nllb-200-distilled-600M` / `1.3B`; `google/madlad400-3b-mt` |
+| Small local LLMs | current small instruct models (roughly 0.5B-4B) with good CJK coverage, run on CPU through `transformers` first; a GGUF runtime (e.g. llama.cpp bindings) only if `transformers` is too slow and the quality gain is worth a new dependency |
+| Manga-specific | any openly licensed ja→en model trained on manga/light-novel text, if one exists with a clear license |
+
+At most **2-3 per group** make the final run. Anything that cannot run on the owner's CPU in
+reasonable time is dropped early, with the reason recorded.
+
+**What is measured, per model and per language:**
+- **Quality, automatic:** chrF++ (sacrebleu) and COMET (e.g. `Unbabel/wmt22-comet-da`; the
+  evaluator model is downloaded once, for evaluation only). Report both, broken down by tag.
+- **Quality, human:** a **blind side-by-side** sheet of about 40 lines. The owner picks the
+  better translation without knowing which model wrote it. This decides close calls.
+- **Cost on CPU:** model load time, time per line, time for a typical page's batch, peak RAM,
+  disk size.
+- **Robustness:** rate of empty output, copied source and babble (the existing
+  `looks_degenerate` check) on noisy fragments.
+- **License:** taken from the model card. **NLLB-200 is CC-BY-NC (non-commercial)** and some
+  LLM licenses carry restrictions. The project is open source and free, so a model is adopted
+  only under a permissive license (Apache-2.0, MIT, CC-BY, or similar). Non-permissive models
+  may be measured for reference only, and the owner decides if one is clearly the best.
+
+**Decision rule (written down before the run):** adopt a model for a language only if it
+- beats MarianMT clearly on that language (chrF++ and COMET both higher, and preferred in the
+  blind review),
+- keeps a page's translation inside the 4.5 time budget on the owner's machine (or the owner
+  accepts the slowdown), and
+- is permissively licensed.
+
+The winner may differ per language. If nothing clears the bar, keep MarianMT and record why.
+
+**Report:** `docs/TRANSLATION_MODELS.md`, with the table, per-tag results, cost, licenses, the
+blind-review outcome, the decision, and how to rerun.
+
+### 5.3 Adopt the winner (only if one clears the bar)
+- Add it as a new `TranslationProvider` (the protocol already exists in `backend/translate.py`),
+  selectable **per language** in config. MarianMT stays as the fallback and behind an off switch.
+- Model files are fetched only by `scripts/download_models.py` / setup, never during a request.
+- The cache fingerprint includes the provider and model, so switching never reuses stale
+  translations (the fingerprint already has the shape for this).
+- Keep the existing guards: output length cap, babble detection, fallback status.
+
+### 5.4 Context: sentence continuation
+Using 4.3's reading order: when a region does not end a sentence (no `。！？!?…` and similar)
+and the next region in the same panel continues it, translate them together and split the
+English back over the two regions. If splitting reads badly, put the joined translation in the
+first region and a continuation marker in the second; let the reference set's multi-bubble
+sequences decide. An LLM winner may take the previous 1-2 regions as context instead. Measure
+both ways on the sequences.
+
+### 5.5 Glossary
+A per-user term list (source → English, for character names and recurring terms) in extension
+settings. It is sent with the request and applied with placeholder substitution so the model
+cannot mangle names. Add a per-chapter glossary only if it is trivial on top of 4.4.
+
+### Out of scope
+Cloud or paid APIs, any model that needs a GPU, full-chapter context, fine-tuning our own model.
+
+### Acceptance
+- `docs/TRANSLATION_MODELS.md` holds the comparison and the decision.
+- The reference-set scores before and after 4.6 are recorded.
+- Tests cover the provider selection, glossary substitution and continuation splitting.
+- Off switches (`ACT_CONTEXT_TRANSLATION=false`, an empty glossary, provider = marian) restore
+  the 4.5 behaviour.
+- The cache fingerprint includes the provider and model. The glossary is either in the
+  fingerprint or applied after the cache lookup.
+
+---
+
+# 6. PHASE 4.7 — CLEAN BUBBLE RENDERING
+
+**Problem.** English is drawn over the Japanese/Korean/Chinese text, so both show and the page
+looks annotated rather than translated.
+
+### Build (simple cases only)
+1. **Backend:** for regions with a detected bubble (4.2), also return the bubble's fill colour
+   (the ring colour 4.2 already samples): additive field `regions[].bubble_fill` as `#rrggbb`
+   or `null`.
+2. **Extension:** when `bubble_fill` is present and "Clean bubbles" is on, paint an opaque
+   patch in that colour over the source-text area (union of the region's line boxes, slightly
+   padded, clipped to the bubble), then typeset the English on it. Regions without a bubble
+   keep today's look.
+3. **Safety:** never cover outside the bubble area; if the fill is not near-uniform (gradient,
+   screentone) do not clean that region. Easy toggle in the popup to compare with the original.
+4. **Later, not now:** classical inpainting (`cv2.inpaint`) for text on artwork, returned as an
+   image patch. Record as a follow-up unless the simple version is done early and it is cheap.
+
+### Out of scope
+Generative/AI inpainting, redrawing sound effects, matching the original font.
+
+### Acceptance
+Synthetic tests (white, tinted, dark bubbles; gradient refused); extension tests that the patch
+stays inside the bubble and is removed with the overlay; off switch restores 4.6 look; manual
+checks added.
+
+---
+
+# 7. GATE: PHASE 4 → PHASE 5 (owner)
+
+Before Phase 5 starts:
+1. Owner runs `dev/test-site/README.md` checks 27 onward (4.1-4.7) in Chrome, once in Edge,
+   and on one or two real comic sites. Uses the off switches to tell which stage causes any
+   problem.
+2. Fix what the checks find (bugs first; tuning only from real pages).
+3. All automated suites green; `eval_samples.py` snapshot reviewed.
+4. Record the gate in `docs/ROADMAP.md` the same way the Phase 3 → 4 gate was recorded.
+
+---
+
+# 8. PHASE 5 — RELEASE v1.0.0 (deliberately small)
+
+**Goal:** someone who is not the developer can install it on Windows, use it and uninstall it,
+by following one page of instructions. That is the whole phase.
+
+**Ground rules (owner, 2026-12-03):**
+- **Open source, zero cost to the owner.** Distribution is GitHub only.
+- **No Chrome Web Store**: it charges a developer fee.
+- **No paid code-signing certificate** and no paid hosting.
+- **No installer `.exe`.** The release is the repository plus a zip.
+- Documentation is part of the deliverable, not an afterthought.
+
+The 10-milestone Phase 5 in `docs/ROADMAP.md` was replaced by this plan on 2026-12-03 (the
+roadmap records the change).
+
+### 5.1 Freeze and clean up
+- Version 1.0.0 in `extension/manifest.json`, backend `/health`, docs.
+- Developer-only UI hidden behind a debug setting; remove dead code and stale flags.
+- Permissions review:
+  - keep only the permissions that are used;
+  - the backend listens on loopback only;
+  - CORS stays limited to the extension;
+  - confirm the request size limits that already exist.
+- `PRIVACY.md`: nothing leaves the machine; what the cache stores, where it lives and how to
+  clear it; that model files are downloaded once from Hugging Face / PaddleOCR during setup.
+- `THIRD_PARTY_LICENSES.md`:
+  - the licenses of the models the setup downloads (MarianMT or the 4.6 winner, PaddleOCR
+    models);
+  - the licenses of `uv` and the main Python packages.
+
+  Models are not committed to the repository; they are downloaded by the user's setup.
+- Confirm `.gitignore` covers everything generated (models, cache, venv, eval snapshots).
+
+### 5.2 One-click setup and start (Windows), using `uv` (owner decision D4)
+Why `uv`: it downloads a private copy of the right Python version and creates the environment
+itself, so the user installs nothing by hand and the system Python, if there is one, is not
+touched. It is free and open source (MIT / Apache-2.0).
+
+- **`setup.bat`** (a thin wrapper around `setup.ps1`), each step printing what it does:
+  1. If `uv` is missing, explain what it is and install it with the official installer after
+     the user confirms.
+  2. `uv` installs the pinned Python version (3.13) and creates `.venv` from the pinned
+     requirements.
+  3. Downloads the translation models (`scripts/download_models.py`) and the PaddleOCR models,
+     **once, here**. First confirm where PaddleOCR 3.x stores them, and keep them inside the
+     project folder if possible so uninstall is clean.
+  4. Self-test: translate a bundled sample image and print "Ready" or a clear error with the
+     next step.
+  5. Re-running `setup.bat` is safe: it repairs what is missing and skips what is done.
+- **`start-backend.bat`**: starts the server in a minimised window, says where the log is, and
+  stops with a clear message if setup was not run.
+- **Start with Windows (optional)**: setup offers to add a shortcut to the user's Startup folder.
+  No service, no admin rights.
+- **`uninstall.bat`** removes `.venv`, the downloaded models and the cache. It does not remove
+  `uv` (that is shared and could be in use elsewhere). The docs say how to remove `uv` too.
+- The extension's "backend not running" message points to `start-backend.bat`.
+
+### 5.3 Documentation (D4: "keep proper documentation")
+| File | Content |
+|---|---|
+| `INSTALL.md` | One page, with screenshots: download the release, run `setup.bat`, load the extension (Developer mode → Load unpacked), enable it on a site, first translation. Explains the expected Windows warnings: SmartScreen / "downloaded file" prompts for unsigned scripts, and Chrome's developer-mode extension notice. Says why they appear (no paid signing or store) and that they are expected. |
+| `docs/SETUP_DETAILS.md` | What setup does step by step and **how to do every step by hand without the script** (for people who don't run scripts they haven't read). Where Python, the environment, models, cache and logs live. How to update: download the new release, re-run setup (the cache is versioned, so old results are not reused). |
+| `TROUBLESHOOTING.md` | Backend not running; port 8000 already in use; model missing; setup failed half-way (re-run it); first page slow (models loading); a site doesn't work (enable on this site); antivirus or SmartScreen blocking. |
+| `README.md` | Short: what it is, a screenshot, supported languages, honest known limitations (from the gate), links to the docs above. |
+| `CONTRIBUTING.md` (short) | How to run the tests and the dev setup, so others can help. It is open source. |
+
+Why a zip and not a `.crx`: Chrome on Windows does not install self-hosted `.crx` extensions
+from outside the store. "Load unpacked" from the release zip is the free route. `INSTALL.md`
+says so plainly.
+
+### 5.4 Release check and publish
+- Test on a **clean** Windows user account or VM, following only `INSTALL.md`, from
+  download to the first translated page, then run `uninstall.bat`. Fix whatever the docs got
+  wrong.
+- Try it once in Edge as well (Edge uses the same "Load unpacked" flow).
+- All automated suites green.
+- Tag `v1.0.0` and publish a GitHub Release containing:
+  - `auto-comic-translator-extension-1.0.0.zip` (the `extension/` folder);
+  - the source archive (GitHub adds it automatically);
+  - release notes listing what works, the known limitations and the supported languages.
+
+### Not in Phase 5 (recorded as "later" in the roadmap)
+Chrome Web Store or any paid listing, a paid signing certificate, an installer `.exe`, a
+companion tray app, automatic updates, a model manager UI, macOS/Linux scripts, and a broad
+site-compatibility matrix.
+
+---
+
+# 9. DECISIONS (owner, 2026-12-03)
+
+| # | Decision | Answer |
+|---|---|---|
+| D1 | Cache results that contain a `fallback` region? | **Default accepted.** Cache babble-guard fallbacks (they are deterministic). Never cache fallbacks caused by a missing or failed model (transient). Built in 4.4. |
+| D2 | Try other translation models? | **Yes, properly.** The owner has not compared models; MarianMT was a stopgap. 4.6 runs a full comparison of Hugging Face candidates: a reviewed reference set, chrF++ and COMET, a blind owner review, CPU cost and licenses. Adopt only on a clear, permissively licensed win. See §5.2. |
+| D3 | Chrome Web Store? | **No.** The project is open source with no cost to the owner, and the store charges a fee. GitHub Releases only; users load the unpacked extension from the zip. |
+| D4 | How do users get Python? | **Default accepted.** Setup uses `uv`, which fetches Python itself, with full documentation, including how to do every step by hand. See §5.2 and §5.3. |
+| D5 | When does the owner verify? | **Once, after 4.7** (the Phase 4 → 5 gate). Each milestone keeps off switches and adds manual checks so problems can be traced. |
+
+# 10. REPORT AFTER EACH MILESTONE
+
+What was built; test counts for all three suites; `eval_samples.py` differences on the samples;
+measured timings where relevant; bugs found and fixed; known limits; manual checks added (by
+number); docs updated (`docs/API.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`,
+`SESSION_HANDOFF.md`, this STATUS block).

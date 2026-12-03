@@ -131,3 +131,32 @@ export function formatPageStatus(status) {
     tone: failed > 0 ? "warn" : translating + queued > 0 ? "busy" : "idle",
   };
 }
+
+/*
+ * The popup's line about the chapter on the active page (Phase 4.4), and which of its
+ * buttons make sense. `chapter` is the content script's summary; null when the page does
+ * not remember chapters or has no comic images.
+ */
+export function formatChapterStatus(chapter) {
+  if (!chapter) {
+    return null;
+  }
+  if (chapter.forgotten === true) {
+    return {
+      text: "Chapter forgotten. It is remembered again after a reload.",
+      canRetry: false,
+      canForget: false,
+    };
+  }
+  const total = Number(chapter.total) || 0;
+  if (total === 0) {
+    return null;
+  }
+  const translated = Number(chapter.translated) || 0;
+  const noText = Number(chapter.noText) || 0;
+  const failed = Number(chapter.failed) || 0;
+  const parts = [`Chapter: ${translated} of ${PLURAL(total, "image")} translated`];
+  if (noText) parts.push(`${noText} without text`);
+  if (failed) parts.push(`${failed} failed`);
+  return { text: parts.join(" · "), canRetry: failed > 0, canForget: true };
+}

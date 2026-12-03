@@ -23,7 +23,11 @@ class TranslationResult:
     target_language: str
     confidence: float
     processing_time_ms: float
-    status: str = "ok"  # "ok" = real translation; "fallback" = model unavailable
+    status: str = "ok"  # "ok" = real translation; "fallback" = no usable translation
+    # Why a fallback happened, when it is a property of the input and will repeat:
+    # "babble" = the model's output was rejected as noise. None for a missing or failed
+    # model, which may well succeed next time. Internal: not part of the API.
+    fallback_reason: str | None = None
 
 
 class TranslationProvider(Protocol):
@@ -184,6 +188,7 @@ class MarianMTProvider:
                     confidence=0.0 if babbling else 0.85,
                     processing_time_ms=round(elapsed, 2),
                     status="fallback" if babbling else "ok",
+                    fallback_reason="babble" if babbling else None,
                 ))
         except Exception:
             return (

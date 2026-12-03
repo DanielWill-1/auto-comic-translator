@@ -11,7 +11,7 @@ Deeper references (this file points to them rather than repeating them):
 | Detailed engineering log, bugs found/fixed, per-phase notes | `docs/HANDOFF.md` |
 | HTTP contract (`/translate`, regions, `bubble`, `panel`, `layout`) | `docs/API.md` |
 | Measurements and speed history | `docs/PERFORMANCE.md` |
-| Working brief with a STATUS block | `prompt.md` |
+| **Working brief for 4.4 → Phase 5, with decisions D1-D5 and a STATUS block** | `prompt.md` |
 | Manual browser checklist (checks 1-44) | `dev/test-site/README.md` |
 
 ---
@@ -35,11 +35,11 @@ Per-site      "Enable on this site" opt-in                      [x] done
 Phase 4.1     smart typesetting                                 [~] BUILT, not verified in a browser (checks 27-32)
 Phase 4.2     speech bubble / text area detection               [~] BUILT, not verified in a browser (checks 33-38)
 Phase 4.3     panels + reading order                            [~] BUILT, not verified in a browser (checks 39-44)
-Phase 4.4     chapter / session architecture                    [ ] not started
+Phase 4.4     chapter state, reading ahead                      [~] BUILT, not verified in a browser (checks 45-53)
 Phase 4.5     advanced performance optimisation                 [ ] not started
 Phase 4.6     context-aware local translation                   [ ] not started
 Phase 4.7     native-looking rendering / text cleanup           [ ] not started
-Phase 5       productization / general release                  [ ] planned only; must not start before the Phase 4 -> 5 gate
+Phase 5       release v1.0.0 on GitHub (re-planned, small)      [ ] after the Phase 4 -> 5 gate
 ```
 
 **Nothing from this stretch is committed.** `git status` shows about 70 modified or new files
@@ -108,6 +108,11 @@ translation stage from 114 s to 9.6 s.
    shell heredoc corruption of files (use the Write/Edit tools, not heredocs, for non-ASCII).
 
 ## 4. Verification status
+
+**After Phase 4.4 (2026-12-03):** backend 357 passed / 15 skipped, extension 429 passed,
+integration 15 passed, sample output unchanged. Details of 4.4: `docs/HANDOFF.md` "Phase 4.4".
+Work after commit `4983f45` is not committed yet. Next: Phase 4.5 (`prompt.md` §4). The
+table below is the earlier, pre-4.4 record.
 
 | Suite | Result (2026-12-03) |
 |---|---|
@@ -187,10 +192,13 @@ fast mode, 4.1, 4.2, 4.3, docs.
   and per-region translation are repeated. See `docs/PERFORMANCE.md` for the baseline.
 - **4.6 Context-aware local translation** and **4.7 Native-looking rendering / text cleanup**
   (needs the bubble areas from 4.2 to be meaningful).
-- **Phase 5, productization (5.1-5.10):** packaging, backend lifecycle, model manager, first-run
-  setup, production UX, browser distribution, installer/updates, privacy audit, compatibility
-  testing, release docs. It must
-  not start before the Phase 4 -> Phase 5 condition in the roadmap is met.
+- **Phase 5, release (re-planned 2026-12-03):** freeze to 1.0.0, a `uv`-based `setup.bat` plus
+  start/uninstall scripts, proper install/setup/troubleshooting docs, a clean-machine test, then a
+  GitHub Release with the extension zip. No Chrome Web Store, no paid signing, no `.exe`.
+  Starts after the Phase 4 -> 5 gate.
+
+**Update 2026-12-03:** the owner will verify once, after 4.7, rather than now. The plan for
+4.4-4.7 and Phase 5, and decisions D1-D5, are in `prompt.md`.
 
 ## 7. Suggested way to resume
 

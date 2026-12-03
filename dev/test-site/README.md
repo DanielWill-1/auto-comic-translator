@@ -294,6 +294,28 @@ Restart the **backend** first, then reload the extension and the page.
 44. Text beside a bubble that used to be glued to far-away fragments should now be its own
     entry; a real line should no longer show as "Translation unavailable" because of noise.
 
+## Phase 4.4 checks (chapters and reading ahead) — NOT YET RUN BY THE OWNER
+
+Restart the **backend** first, then reload the extension (an already-enabled site picks up
+the new script by itself) and the page. Use a page with several comic images.
+
+45. Open the popup while reading: "This page" should also show "Chapter: N of M images
+    translated".
+46. Scroll to one page and wait without scrolling further: the **next two** pages should get
+    translated too. Scroll on: they should already be done.
+47. Set "Translate ahead" to Off, reload, and check that only pages near the screen are
+    translated.
+48. Reload a half-read chapter: pages translated before should get their overlays back
+    quickly, **without** scrolling to them. Pages never translated should not.
+49. While old pages are coming back, scroll to a new page: it should not wait for all of them.
+50. Make one page fail (stop the backend mid-translation is not enough, as that pauses; use a
+    page whose image cannot be fetched), then press "Retry failed".
+51. "Forget this chapter", reload: nothing should come back by itself.
+52. "Clear all chapter data", and "Remember chapters" off: no chapter line, and a reload
+    behaves like before 4.4.
+53. On a real comic site, reload a chapter and say whether pages come back. If they never do,
+    its image addresses probably change on every load: tell me the site.
+
 ## Known limits of this fixture
 
 - All Japanese samples are portrait pages of similar size; the wide/landscape

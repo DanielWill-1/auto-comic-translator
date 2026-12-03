@@ -23,6 +23,7 @@ export const CONTENT_SCRIPT_FILES = Object.freeze([
   "lib/status-badge.js",
   "lib/translation-feed.js",
   "lib/translation-api.js",
+  "lib/chapter-store.js",
   "content.js",
 ]);
 export const CONTENT_STYLE_FILES = Object.freeze(["content.css"]);

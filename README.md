@@ -28,8 +28,8 @@ preprocessing, OCR extraction, translation, and structured output delivery.
 | Phase 3.5 | On-image overlay renderer for translated regions | Complete — manual Chromium verification passed |
 | Phase 3.6 | Translation feed (reading-order panel) and expanded chapter fixture | Complete — manual Chromium verification passed |
 | Phase 3.7 | Reliability and polish (failure handling, per-site opt-in, Fast mode, accessibility) | Complete — owner reports it works in Chromium; Edge untested |
-| Phase 4 | Advanced reading quality (typesetting, bubble/panel layout, chapter state, context-aware translation, native-looking rendering) | In progress — 4.1 smart typesetting, 4.2 bubble detection and 4.3 panel/reading order built, awaiting browser check; see `docs/ROADMAP.md` |
-| Phase 5 | Productization and general release (packaging, model manager, first-run setup, store distribution) | Planned — see `docs/ROADMAP.md` |
+| Phase 4 | Advanced reading quality (typesetting, bubble/panel layout, chapter state, context-aware translation, native-looking rendering) | In progress — 4.1 smart typesetting, 4.2 bubble detection and 4.3 panel/reading order and 4.4 chapter state built, awaiting browser check; see `docs/ROADMAP.md` |
+| Phase 5 | Release v1.0.0 on GitHub: one-click Windows setup (`uv`), install/troubleshooting docs, extension zip. No store, no paid tooling | Planned — see `prompt.md` §8 |
 
 ### Where this is going
 
@@ -43,9 +43,9 @@ Phase 5   "Anyone can install it and use it without being a developer."
 
 Phase 3 builds the functional browser-extension MVP. Phase 4 focuses on advanced
 reading quality — how well translations are understood, how naturally they are
-placed, and how smoothly chapters are processed. Phase 5 turns the mature project
-into a distributable product for normal users: packaged install, guided model
-setup, and no terminal.
+placed, and how smoothly chapters are processed. Phase 5 releases it on GitHub
+for normal users: a one-click Windows setup script, clear install and
+troubleshooting docs, and the extension as a zip. It stays free and open source.
 
 Milestone detail, completion definitions, transition rules, and the local-first
 constraint are in [`docs/ROADMAP.md`](docs/ROADMAP.md). Phases 4 and 5 are
@@ -356,11 +356,30 @@ authentication or TLS.
 Translation responses are cached locally by default in `data/cache.sqlite3`
 (repository-root-relative). Set `ACT_CACHE_ENABLED=false` to disable caching or
 `ACT_CACHE_PATH` to select another file. The cache stores successful structured
-results, including OCR and translated text, but never raw images. Fallback and
-failed results are not cached. Cache inspection and clearing are available
+results, including OCR and translated text, but never raw images. Failed results
+are not cached, nor are results where a region fell back because a model was
+missing or failed; a fallback caused by noise the model babbled on is repeatable
+and is cached. Cache inspection and clearing are available
 through `python -m backend.cache stats` and `python -m backend.cache clear`.
 See [`docs/API.md`](docs/API.md) for cache identity, persistence, and timing
 details.
+
+### Chapters and reading ahead
+
+The extension remembers, per chapter (the page address without fragment or tracking
+parameters), which images it has translated, so a reload brings them back from the backend
+cache without waiting for a scroll, and the popup shows progress with "Retry failed" and
+"Forget this chapter". It also translates the next pages in advance (popup: "Translate
+ahead", default 2; "Off" disables it). The record is kept in the browser's local extension
+storage: chapter addresses, page titles, image addresses and statuses, never translations or
+images; at most 50 chapters. "Remember chapters" turns it off and "Clear all chapter data"
+deletes it.
+
+### Sample evaluation
+
+`python scripts/eval_samples.py` runs the pipeline over `datas/` and writes a snapshot of
+regions, order, panels, bubbles, translations and timings to `data/eval/`; add
+`--compare data/eval/<earlier>.json` to see what changed.
 
 ### Local performance benchmark
 
