@@ -1,5 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
-# Old material kept in the repository but left out of release downloads.
-/archive export-ignore
+# Windows runs these; keep CRLF even in downloaded archives.
+*.bat text eol=crlf
+*.ps1 text eol=crlf

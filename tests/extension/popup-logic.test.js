@@ -173,7 +173,6 @@ test("corrupted stored settings fall back to safe defaults", async () => {
     enabled: "yes",
     showOverlays: 0,
     sourceLanguage: "klingon",
-    displayMode: 5,
     backendUrl: 12,
     debugMode: "on",
   });
@@ -184,7 +183,6 @@ test("corrupted stored settings fall back to safe defaults", async () => {
     backendUrl: DEFAULT_SETTINGS.backendUrl,
     sourceLanguage: "auto",
     targetLanguage: "en",
-    displayMode: "overlay",
     debugMode: false,
     fastMode: false,
     smartTypesetting: true,

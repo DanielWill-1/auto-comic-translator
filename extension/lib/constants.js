@@ -10,7 +10,3 @@ export const SOURCE_LANGUAGES = Object.freeze([
   { value: "zh-Hant", label: "Chinese (Traditional)" },
 ]);
 
-export const DISPLAY_MODES = Object.freeze([
-  { value: "overlay", label: "On the image" },
-  { value: "feed", label: "Translation feed" },
-]);

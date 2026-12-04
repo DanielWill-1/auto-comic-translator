@@ -88,7 +88,7 @@ class MarianMTProvider:
         if not local_path or not Path(local_path).is_dir():
             raise FileNotFoundError(
                 f"Local translation model '{model_key}' is unavailable. "
-                "Download it with scripts/download_models.py."
+                "Run setup.bat, or python -m backend.install.download_models."
             )
 
         from transformers import MarianMTModel, MarianTokenizer

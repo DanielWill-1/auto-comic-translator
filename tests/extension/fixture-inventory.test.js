@@ -1,7 +1,7 @@
 "use strict";
 
 /*
- * Phase 3.6 — fixture inventory checks for dev/test-site/.
+ * Phase 3.6 — fixture inventory checks for tests/manual/.
  *
  * These assertions are static: they verify the fixture page references real
  * repository files, keeps the required negative cases, and contains the
@@ -15,7 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..", "..");
-const SITE_DIR = path.join(ROOT, "dev", "test-site");
+const SITE_DIR = path.join(ROOT, "tests", "manual");
 const HTML = fs.readFileSync(path.join(SITE_DIR, "index.html"), "utf8");
 
 function imageSources(html) {
@@ -121,7 +121,7 @@ test("the chapter sections carry the expected candidate comic images", () => {
   }
 
   const candidateSources = new Set(
-    SOURCES.filter((src) => src.includes("/datas/")),
+    SOURCES.filter((src) => src.includes("/samples/")),
   );
   // 9 chapter candidates + duplicate pair + responsive + narrow.
   assert.ok(

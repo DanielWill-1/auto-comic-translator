@@ -24,8 +24,8 @@ safetensors==0.8.0
 paddleocr==3.7.0
 # Held at 3.2.2 on purpose: 3.3.1 cannot run these models with oneDNN
 # ("ConvertPirAttribute2RuntimeAttribute not support"), which makes CPU OCR about five
-# times slower. Before upgrading, rerun scripts/benchmark.py --chapter and
-# scripts/eval_samples.py (docs/PERFORMANCE.md).
+# times slower. Before upgrading, rerun backend/devtools/benchmark.py --chapter and
+# backend/devtools/eval_samples.py (docs/development/PERFORMANCE.md).
 paddlepaddle==3.2.2
 
 # Image processing

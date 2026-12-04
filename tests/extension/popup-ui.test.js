@@ -231,7 +231,7 @@ test("browser pages offer nothing", async () => {
 });
 
 test("the test page is built in and has no toggle", async () => {
-  await withPopup({ tabUrl: `${FIXTURE}/dev/test-site/` }, (popup) => {
+  await withPopup({ tabUrl: `${FIXTURE}/tests/manual/` }, (popup) => {
     assert.match(popup.el("#site-text").textContent, /always on/);
     assert.equal(popup.el("#site-toggle").hidden, true);
   });
@@ -670,7 +670,7 @@ test("the Enabled sites button opens and closes the list", async () => {
 
 test("the site row names the host and says whether the extension is on there", async () => {
   const head = (popup) => [popup.el("#site-host").textContent, popup.el("#site-badge").textContent];
-  await withPopup({ tabUrl: `${FIXTURE}/dev/test-site/` }, (popup) => {
+  await withPopup({ tabUrl: `${FIXTURE}/tests/manual/` }, (popup) => {
     assert.deepEqual(head(popup), ["127.0.0.1:8080", "Always on"]);
   });
   await withPopup({}, (popup) => {

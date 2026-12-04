@@ -1,0 +1,55 @@
+# Third-party licences
+
+The code of this project is [MIT](LICENSE). It builds on the work below. Models and
+packages are **not** part of this repository: setup downloads them from their publishers, and
+their licences apply. Licences were read from the publishers' model pages and the installed
+packages on 2026-12-04.
+
+## Models downloaded by setup
+
+| Model | Publisher | Licence |
+|---|---|---|
+| [`opus-mt-ja-en`](https://huggingface.co/Helsinki-NLP/opus-mt-ja-en) | Helsinki-NLP | Apache-2.0 |
+| [`opus-mt-ko-en`](https://huggingface.co/Helsinki-NLP/opus-mt-ko-en) | Helsinki-NLP | Apache-2.0 |
+| [`opus-mt-zh-en`](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en) | Helsinki-NLP | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `PP-OCRv6_medium_det`, `PP-OCRv6_medium_rec`, `PP-OCRv6_small_det`, `PP-OCRv6_small_rec` | PaddlePaddle | Apache-2.0 |
+| `PP-OCRv5_server_det`, `PP-OCRv5_mobile_det`, `korean_PP-OCRv5_mobile_rec` | PaddlePaddle | Apache-2.0 |
+
+Attribution for the Chinese translation model: *opus-mt-zh-en* by the Language Technology
+Research Group at the University of Helsinki (OPUS-MT), licensed under CC BY 4.0. Setup
+stores it unchanged apart from the file format.
+
+## Python packages installed by setup
+
+| Package | Licence |
+|---|---|
+| PyTorch (`torch`) | BSD-3-Clause, with parts under Apache-2.0, BSD-2-Clause and others |
+| `transformers`, `accelerate`, `huggingface_hub`, `tokenizers`, `safetensors` | Apache-2.0 |
+| `sentencepiece` | Apache-2.0 |
+| PaddlePaddle, PaddleOCR, PaddleX | Apache-2.0 |
+| OpenCV (`opencv-contrib-python`) | Apache-2.0 |
+| `numpy` | BSD-3-Clause |
+| Pillow | MIT-CMU |
+| FastAPI | MIT |
+| Uvicorn | BSD-3-Clause |
+| `python-multipart` | Apache-2.0 |
+| `requests` | Apache-2.0 |
+
+These packages bring further dependencies, each with its own licence, shown in its folder
+under `.venv\Lib\site-packages`.
+
+## Tools
+
+| Tool | Licence |
+|---|---|
+| [`uv`](https://github.com/astral-sh/uv) | MIT or Apache-2.0 |
+| Python | Python Software Foundation License |
+
+## Included in this repository
+
+- Fonts in the extension popup, Inter and JetBrains Mono: SIL Open Font License 1.1
+  ([`extension/fonts/`](extension/fonts/README.md)).
+- The comic screenshots in `samples/` are samples for testing. They belong to their
+  respective authors and publishers and are **not** covered by this project's MIT licence.
+- The self-test pictures in `backend/install/selftest/` are plain sentences rendered for this
+  project.

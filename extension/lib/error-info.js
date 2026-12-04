@@ -61,7 +61,7 @@
         return build(
           CATEGORY.OFFLINE,
           "Backend offline",
-          "The local translator can't be reached. Start it and translation resumes by itself.",
+          "The local translator can't be reached. Run start-backend.bat; translation then resumes.",
         );
       case "timeout":
         return build(

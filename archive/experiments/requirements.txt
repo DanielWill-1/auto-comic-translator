@@ -1,4 +1,0 @@
-# Only for the archived experiments. deep-translator calls Google Translate over the
-# network, which the application itself never does.
-tqdm==4.70.1
-deep-translator==1.11.4

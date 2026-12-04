@@ -4,6 +4,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# The release this code is. Keep it the same as extension/manifest.json (a test does).
+APP_VERSION: str = "1.0.0"
+
 # Stable version of the /translate (and /ocr) JSON contract exposed to
 # browser-extension clients. Bump only on non-backward-compatible changes.
 API_VERSION: str = "1"
@@ -27,6 +30,26 @@ LANGUAGE_TO_MARIAN_CODE: dict[str, str] = {
 
 REPOSITORY_ROOT: Path = Path(__file__).resolve().parent.parent
 MODEL_ROOT: Path = REPOSITORY_ROOT / "models"
+
+# Setup keeps the OCR models inside the project, so that deleting the project removes
+# them. PaddleX reads this variable when it is first imported, which is after this module.
+PROJECT_PADDLE_HOME: Path = MODEL_ROOT / "paddlex"
+
+
+def use_project_paddle_models() -> None:
+    """Point PaddleX at the project's OCR models, if setup put any there.
+
+    A location the user set themselves is left alone, and without project models PaddleX
+    keeps its own default (~/.paddlex).
+    """
+    if (
+        "PADDLE_PDX_CACHE_HOME" not in os.environ
+        and (PROJECT_PADDLE_HOME / "official_models").is_dir()
+    ):
+        os.environ["PADDLE_PDX_CACHE_HOME"] = str(PROJECT_PADDLE_HOME)
+
+
+use_project_paddle_models()
 
 LOCAL_MODELS: dict[str, str] = {
     "ko-en": str(MODEL_ROOT / "marian-ko-en"),
@@ -73,7 +96,7 @@ def _ocr_profile_from_env() -> str:
 # Korean. "fast" trades some accuracy for roughly 3.7x (ja/zh) and 4.8x (ko) faster
 # OCR on CPU: PP-OCRv6 small, and PP-OCRv5 mobile detection for Korean. It needs
 # those models in ~/.paddlex/official_models; nothing is downloaded at request time.
-# See docs/PERFORMANCE.md for the measurements behind both numbers.
+# See docs/development/PERFORMANCE.md for the measurements behind both numbers.
 OCR_PROFILE: str = _ocr_profile_from_env()
 
 HOST: str = os.getenv("ACT_HOST", "127.0.0.1")
@@ -91,7 +114,7 @@ MAX_CONCURRENT_INFERENCE: int = _positive_env_int(
 
 
 # Alternatives the translation model weighs per sentence. 4 (since 4.6) scores level with the
-# models' own 6 on the reference set and takes 23-45% less time (docs/TRANSLATION_MODELS.md).
+# models' own 6 on the reference set and takes 23-45% less time (docs/development/TRANSLATION_MODELS.md).
 # ACT_TRANSLATION_BEAMS=6 restores the earlier output.
 TRANSLATION_BEAMS: int = _positive_env_int("ACT_TRANSLATION_BEAMS", 4, 12)
 
@@ -131,7 +154,7 @@ def _resolve_cache_path(raw_path: str | None) -> Path:
 
 
 # oneDNN speeds CPU OCR up about five times with identical text on the samples (see
-# docs/PERFORMANCE.md). It needs the pinned PaddlePaddle 3.2.2: 3.3.1 fails on these
+# docs/development/PERFORMANCE.md). It needs the pinned PaddlePaddle 3.2.2: 3.3.1 fails on these
 # models. If OCR fails with it on, the backend retries without it.
 OCR_ONEDNN: bool = _parse_bool_env("ACT_OCR_ONEDNN", True)
 # How many input shapes oneDNN keeps prepared. Comic pages rarely share a size, so a

@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import backend.config as _backend_config
 from backend.config import (
     API_VERSION,
+    APP_VERSION,
     CACHE_ENABLED,
     CACHE_PATH,
     CACHE_SCHEMA_VERSION,
@@ -319,8 +320,8 @@ async def lifespan(application: FastAPI):
 
 
 app = FastAPI(
-    title="Auto Comic Translator — Phase 2",
-    version="0.2.0",
+    title="Auto Comic Translator",
+    version=APP_VERSION,
     description="OCR + Translation pipeline for comic images",
     lifespan=lifespan,
 )
@@ -488,7 +489,7 @@ async def health() -> dict[str, str]:
     """Cheap liveness check; does not initialize OCR or translation models."""
     return {
         "status": "ok",
-        "version": "0.2.0",
+        "version": APP_VERSION,
         "api_version": API_VERSION,
     }
 
@@ -503,7 +504,7 @@ async def ready() -> JSONResponse:
         status_code=200 if is_ready else 503,
         content={
             "status": "ready" if is_ready else "not_ready",
-            "version": "0.2.0",
+            "version": APP_VERSION,
             "api_version": API_VERSION,
             "ocr_ready": ocr_ready,
             "translation_ready": translation_ready,

@@ -1,5 +1,5 @@
 import "../lib/chapter-store.js";
-import { DISPLAY_MODES, SOURCE_LANGUAGES } from "../lib/constants.js";
+import { SOURCE_LANGUAGES } from "../lib/constants.js";
 import { checkHealth, fetchReadiness } from "../lib/api.js";
 import { loadSites } from "../lib/site-registry.js";
 import { formatGlossary, parseGlossaryText } from "../lib/glossary-text.js";
@@ -33,7 +33,6 @@ const checkButton = document.querySelector("#check-connection");
 const enabledInput = document.querySelector("#enabled");
 const showOverlaysInput = document.querySelector("#show-overlays");
 const sourceSelect = document.querySelector("#source-language");
-const displaySelect = document.querySelector("#display-mode");
 const backendForm = document.querySelector("#backend-form");
 const backendInput = document.querySelector("#backend-url");
 const backendError = document.querySelector("#backend-error");
@@ -475,10 +474,6 @@ async function initialize() {
   // The list starts closed; the button above it opens it.
   siteList.hidden = true;
   addOptions(sourceSelect, SOURCE_LANGUAGES);
-  addOptions(
-    displaySelect,
-    DISPLAY_MODES.map(({ value, label }) => ({ value, label })),
-  );
 
   try {
     const settings = await loadSettings();
@@ -488,7 +483,6 @@ async function initialize() {
     enabledInput.checked = settings.enabled;
     showOverlaysInput.checked = settings.showOverlays;
     sourceSelect.value = settings.sourceLanguage;
-    displaySelect.value = settings.displayMode;
     debugModeInput.checked = settings.debugMode;
     fastModeInput.checked = settings.fastMode;
     smartTypesettingInput.checked = settings.smartTypesetting;
@@ -583,10 +577,6 @@ clearChaptersButton.addEventListener("click", () => {
 
 debugModeInput.addEventListener("change", () => {
   persistPreference("debugMode", debugModeInput.checked);
-});
-
-displaySelect.addEventListener("change", () => {
-  persistPreference("displayMode", displaySelect.value);
 });
 
 backendForm.addEventListener("submit", async (event) => {

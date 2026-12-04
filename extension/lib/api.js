@@ -91,7 +91,7 @@ export async function checkHealth(
     if (error?.name === "AbortError") {
       return { state: "disconnected", message: "Backend check timed out." };
     }
-    return { state: "disconnected", message: "Backend offline." };
+    return { state: "disconnected", message: "Backend offline. Start it with start-backend.bat." };
   } finally {
     clearTimeout(timeoutId);
   }

@@ -252,7 +252,7 @@ details and stack traces are not returned.
 When a translation model is missing or inference fails, the request still
 returns OCR regions with `translation_status: "fallback"`; original text is
 returned as `translated_text`. The request does not download a translation
-model automatically. Install local models with `python scripts/download_models.py`.
+model automatically. Install local models with `python backend/install/download_models.py`.
 If a region has no detected language in `auto` mode, its source language is
 `null`, the overall source language is `unknown` when no other region is
 identified, and that region is also returned with `translation_status:
@@ -329,8 +329,8 @@ cached results without deleting the database file.
 Run the benchmark explicitly with one image or a flat directory of images:
 
 ```bash
-python scripts/benchmark.py path/to/image.png --source ja
-python scripts/benchmark.py path/to/images --source ja --json
+python -m backend.devtools.benchmark path/to/image.png --source ja
+python -m backend.devtools.benchmark path/to/images --source ja --json
 ```
 
 The directory is processed in filename order and is not searched recursively.
@@ -483,7 +483,7 @@ Models are read from `~/.paddlex/official_models` only; requests never download.
 A profile whose models are missing makes those readers unavailable (auto mode skips
 them, an explicit language returns `503 OCR_READERS_UNAVAILABLE`). The profile is
 part of the cache fingerprint, so switching profiles never serves results produced
-by the other one. Measurements: [`PERFORMANCE.md`](PERFORMANCE.md).
+by the other one. Measurements: [`PERFORMANCE.md`](development/PERFORMANCE.md).
 
 `GET /ready` reports the default as `ocr_profile` and, additively, `ocr_profiles`:
 the installed languages for each profile, for example

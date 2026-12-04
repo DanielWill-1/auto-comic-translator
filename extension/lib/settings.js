@@ -1,6 +1,5 @@
 import {
   DEFAULT_BACKEND_URL,
-  DISPLAY_MODES,
   SOURCE_LANGUAGES,
 } from "./constants.js";
 import { isGlossary } from "./glossary-text.js";
@@ -12,7 +11,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   backendUrl: DEFAULT_BACKEND_URL,
   sourceLanguage: "auto",
   targetLanguage: "en",
-  displayMode: "overlay",
   // Developer options: shows the debug card and candidate outlines on the page.
   debugMode: false,
   // Fast mode: the backend's smaller OCR models. Several times quicker, but it may
@@ -36,7 +34,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 const SETTING_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
 const SOURCE_VALUES = new Set(SOURCE_LANGUAGES.map(({ value }) => value));
-const DISPLAY_VALUES = new Set(DISPLAY_MODES.map(({ value }) => value));
 const THEME_VALUES = new Set(globalThis.ACTTheme.CHOICES);
 export const TRANSLATE_AHEAD_CHOICES = Object.freeze([0, 1, 2, 4]);
 
@@ -100,9 +97,6 @@ export async function loadSettings() {
       ? stored.sourceLanguage
       : DEFAULT_SETTINGS.sourceLanguage,
     targetLanguage: "en",
-    displayMode: DISPLAY_VALUES.has(stored.displayMode)
-      ? stored.displayMode
-      : DEFAULT_SETTINGS.displayMode,
     debugMode:
       typeof stored.debugMode === "boolean"
         ? stored.debugMode
@@ -172,9 +166,6 @@ export async function saveSetting(key, value) {
   }
   if (key === "sourceLanguage" && !SOURCE_VALUES.has(value)) {
     throw new Error("Choose a supported source language.");
-  }
-  if (key === "displayMode" && !DISPLAY_VALUES.has(value)) {
-    throw new Error("Choose a supported display mode.");
   }
   if (key === "targetLanguage" && value !== "en") {
     throw new Error("English is the only supported target language.");

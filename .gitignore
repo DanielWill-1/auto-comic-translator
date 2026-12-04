@@ -1,31 +1,22 @@
-.venv/
-venv/
+# Python
 __pycache__/
 *.py[cod]
-*.pyo
 *.egg-info/
-dist/
-build/
-*.egg
-
-models/
-
-# Local cache / generated data (Phase 2.5 SQLite cache, downloaded datasets)
-data/
-
-# Test / tooling caches
+.venv/
+venv/
 .pytest_cache/
+
+# Created on the user's machine: models, cache and logs, release builds
+/models/
+/data/
+/dist/
+
+# Temporary files and secrets
 *.log
 *.tmp
 *.cache
-
-# Environment / secrets
 .env
 
-# IDE / local config
+# Editors
 .idea/
 .vscode/
-
-# Local tooling scratch (preserved from original repo)
-.commandcode/taste/taste.md
-.venv-py311/

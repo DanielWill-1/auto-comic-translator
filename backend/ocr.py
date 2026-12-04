@@ -79,7 +79,7 @@ _PADDLEOCR3_MODEL_NAMES: dict[str, tuple[str, str]] = {
     "ch": ("PP-OCRv6_medium_det", "PP-OCRv6_medium_rec"),
     "chinese_cht": ("PP-OCRv6_medium_det", "PP-OCRv6_medium_rec"),
 }
-# Measured on the bundled samples (docs/PERFORMANCE.md): about 3.7x faster for
+# Measured on the bundled samples (docs/development/PERFORMANCE.md): about 3.7x faster for
 # ja/zh and 4.8x for ko, with some dropped or altered characters. PP-OCRv6 tiny
 # was rejected: it reads Japanese as garbage.
 _PADDLEOCR3_FAST_MODEL_NAMES: dict[str, tuple[str, str]] = {

@@ -258,7 +258,7 @@ test("only the fixture and enabled sites may use the worker", async () => {
   const { chrome } = createChrome({ stored: { enabledSites: [{ origin: READER, extraOrigins: [] }] } });
   const from = (url, extra = {}) => ({ id: EXT_ID, url, ...extra });
 
-  assert.equal(await isSenderAllowed(chrome, from(`${FIXTURE}/dev/test-site/`)), true);
+  assert.equal(await isSenderAllowed(chrome, from(`${FIXTURE}/tests/manual/`)), true);
   assert.equal(await isSenderAllowed(chrome, from(`${READER}/ch/1`)), true);
   assert.equal(await isSenderAllowed(chrome, from("https://evil.example/")), false);
   assert.equal(await isSenderAllowed(chrome, from("https://reader.example.evil.example/")), false);

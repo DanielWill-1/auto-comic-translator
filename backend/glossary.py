@@ -91,7 +91,7 @@ def only_a_term(text: str, glossary: Glossary) -> str | None:
 
 # Stand-ins the translation model carries over unchanged. Swapping the English term straight
 # into the source mostly mangles it ("Sorako" came back as "Solako"); these survived on all
-# 30 test lines across ja, ko and zh (docs/TRANSLATION_MODELS.md).
+# 30 test lines across ja, ko and zh (docs/development/TRANSLATION_MODELS.md).
 PLACEHOLDERS = ("ZX", "QV", "KZ", "VQ", "XJ", "ZQ", "JX", "QZ")
 
 

@@ -186,7 +186,7 @@ test("the popup card describes the active tab", async () => {
 
   assert.equal(siteCardState("chrome://extensions", sites).kind, "unavailable");
   assert.equal(siteCardState(undefined, sites).kind, "unavailable");
-  assert.equal(siteCardState(`${FIXTURE}/dev/test-site/`, sites).kind, "fixture");
+  assert.equal(siteCardState(`${FIXTURE}/tests/manual/`, sites).kind, "fixture");
 
   const enabled = siteCardState("https://reader.example/ch/1", sites);
   assert.equal(enabled.kind, "enabled");
