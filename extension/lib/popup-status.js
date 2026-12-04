@@ -133,6 +133,50 @@ export function formatPageStatus(status) {
 }
 
 /*
+ * The page's non-zero counts, in the order the popup's legend shows them. Null when a
+ * sentence says it better: no content script, translator off, backend away, or nothing
+ * to count yet.
+ */
+export function pageCounts(status) {
+  if (!status || status.ok !== true || status.enabled === false || status.paused === true) {
+    return null;
+  }
+  const counts = status.counts || {};
+  const entries = [
+    ["translated", counts.success],
+    ["translating", counts.processing],
+    ["queued", counts.queued],
+    ["failed", counts.error],
+  ]
+    .map(([key, count]) => ({ key, count: Number(count) || 0 }))
+    .filter((entry) => entry.count > 0);
+  return entries.length > 0 ? entries : null;
+}
+
+/*
+ * The chapter's progress bar: how much of the chapter is translated, and how much of the
+ * rest is being translated right now. Null when there is no chapter to measure.
+ */
+export function chapterProgress(chapter, status) {
+  const total = Number(chapter?.total) || 0;
+  if (total <= 0 || chapter.forgotten === true) {
+    return null;
+  }
+  const translated = Math.min(Number(chapter.translated) || 0, total);
+  const translating = Math.min(Number(status?.counts?.processing) || 0, total - translated);
+  const noText = Number(chapter.noText) || 0;
+  // Rounded down, so a chapter never reads 100% while a page is still missing.
+  const percent = Math.floor((translated * 100) / total);
+  return {
+    total,
+    translated,
+    translatedPercent: (translated * 100) / total,
+    translatingPercent: (translating * 100) / total,
+    label: `${translated} of ${total} \u00B7 ${percent}%${noText ? ` \u00B7 ${noText} without text` : ""}`,
+  };
+}
+
+/*
  * The popup's line about the chapter on the active page (Phase 4.4), and which of its
  * buttons make sense. `chapter` is the content script's summary; null when the page does
  * not remember chapters or has no comic images.

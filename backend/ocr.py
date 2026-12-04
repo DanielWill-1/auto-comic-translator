@@ -38,6 +38,8 @@ class OCRResult:
     # Phase 4.2: the available area (speech bubble / text area) around this region, in
     # original image pixels, or None when none was found. Set by the pipeline's grouping.
     bubble: dict[str, int] | None = None
+    # Phase 4.7: `#rrggbb` that can be painted over the source text inside `bubble`, or None.
+    bubble_fill: str | None = None
     # Phase 4.3: index of the page panel this region sits in (into the response's
     # `layout.panels`), or None when no layout was analysed.
     panel: int | None = None

@@ -65,7 +65,11 @@
   let statusBadges = null;
   let debugMode = false;
   let fastMode = false;
+  // The reader's names and terms, sent with each translation request.
+  let glossary = [];
   let smartTypesetting = true;
+  let cleanBubbles = true;
+  let themePreference = "system";
   let rememberChapters = true;
   let translateAhead = 2;
   let chapter = null;
@@ -115,6 +119,7 @@
     if (!overlayRenderer) {
       overlayRenderer = overlayRendererApi.createOverlayRenderer({
         smart: smartTypesetting,
+        clean: cleanBubbles,
         onEvent: (event, detail) => {
           console.info(`[ACT] overlay ${event}`, {
             regionCount: detail.regionCount ?? null,
@@ -227,9 +232,17 @@
     }
   }
 
+  // The feed's light/dark button saves the same preference the popup uses.
+  function saveTheme(preference) {
+    themePreference = preference;
+    Promise.resolve(chrome.storage.local.set({ theme: preference })).catch(() => {});
+  }
+
   function ensureFeed() {
     if (!translationFeed) {
       translationFeed = feedApi.createTranslationFeed({
+        theme: themePreference,
+        onThemeChange: saveTheme,
         onEvent: (event, detail) => {
           console.info(`[ACT] feed ${event}`, {
             regionCount: detail.regionCount ?? null,
@@ -296,8 +309,18 @@
 
   // What a stored outcome was produced with. Another language or model set is a
   // different translation, so it does not count as done.
+  function textSignature(text) {
+    let hash = 0;
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) | 0;
+    }
+    return (hash >>> 0).toString(36);
+  }
+
   function currentVariant() {
-    return `${sourceLanguage}|${fastMode ? "fast" : "accurate"}`;
+    const base = `${sourceLanguage}|${fastMode ? "fast" : "accurate"}`;
+    // Only with a list, so that records made without one still match.
+    return glossary.length ? `${base}|${textSignature(JSON.stringify(glossary))}` : base;
   }
 
   function candidateImages() {
@@ -732,6 +755,7 @@
         targetLanguage: "en",
         // Sent explicitly so the popup's switch, not the server's default, decides.
         ocrProfile: fastMode ? "fast" : "accurate",
+        glossary: glossary.length ? glossary : undefined,
         backendUrl,
         signal: request.controller.signal,
       });
@@ -1195,6 +1219,10 @@
     return Number.isInteger(value) && value >= 0 && value <= 5 ? value : 2;
   }
 
+  function glossaryList(value) {
+    return Array.isArray(value) ? value : [];
+  }
+
   let settingsRevision = 0;
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") {
@@ -1205,6 +1233,11 @@
       chapter.stop();
       translationQueue?.cancelPriority("resume");
     }
+    // Appearance only: handled apart so it never counts as a change to translation settings.
+    if (Object.hasOwn(changes, "theme")) {
+      themePreference = changes.theme.newValue || "system";
+      translationFeed?.setTheme(themePreference);
+    }
     if (
       ![
         "enabled",
@@ -1214,8 +1247,10 @@
         "debugMode",
         "fastMode",
         "smartTypesetting",
+        "cleanBubbles",
         "rememberChapters",
         "translateAhead",
+        "glossary",
       ].some((key) => Object.hasOwn(changes, key))
     ) {
       return;
@@ -1230,6 +1265,10 @@
     if (Object.hasOwn(changes, "debugMode")) {
       setDebugMode(changes.debugMode.newValue);
     }
+    if (Object.hasOwn(changes, "cleanBubbles")) {
+      cleanBubbles = changes.cleanBubbles.newValue !== false;
+      overlayRenderer?.setCleanBubbles(cleanBubbles);
+    }
     if (Object.hasOwn(changes, "smartTypesetting")) {
       // Redraws the overlays already on screen from their stored results.
       smartTypesetting = changes.smartTypesetting.newValue !== false;
@@ -1239,6 +1278,10 @@
       // Applies to images translated from now on; finished translations are
       // still valid translations, so nothing is invalidated.
       fastMode = changes.fastMode.newValue === true;
+    }
+    if (Object.hasOwn(changes, "glossary")) {
+      // Like fast mode: applies to images translated from now on.
+      glossary = glossaryList(changes.glossary.newValue);
     }
     if (Object.hasOwn(changes, "translateAhead")) {
       translateAhead = aheadCount(changes.translateAhead.newValue);
@@ -1287,17 +1330,24 @@
       debugMode: false,
       fastMode: false,
       smartTypesetting: true,
+      cleanBubbles: true,
       rememberChapters: true,
       translateAhead: 2,
+      glossary: [],
+      theme: "system",
     })
     .then((settings) => {
       if (initialRevision === settingsRevision) {
+        themePreference = settings.theme || "system";
+        translationFeed?.setTheme(themePreference);
         smartTypesetting = settings.smartTypesetting !== false;
+        cleanBubbles = settings.cleanBubbles !== false;
         rememberChapters = settings.rememberChapters !== false;
         translateAhead = aheadCount(settings.translateAhead);
         sourceLanguage = settings.sourceLanguage || "auto";
         backendUrl = settings.backendUrl || "http://127.0.0.1:8000";
         fastMode = settings.fastMode === true;
+        glossary = glossaryList(settings.glossary);
         setDebugMode(settings.debugMode);
         setShowOverlays(settings.showOverlays);
         setEnabled(settings.enabled);

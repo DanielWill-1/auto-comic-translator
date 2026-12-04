@@ -326,7 +326,7 @@ def test_changed_source_fingerprint_and_schema_miss(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         main_module, "processing_config_fingerprint",
-        lambda config, schema_version, ocr_profile=None: "test-fingerprint-v2",
+        lambda config, schema_version, ocr_profile=None, glossary=(): "test-fingerprint-v2",
     )
     changed_fingerprint = post_translate(image, source="ko")
     monkeypatch.setattr(main_module, "CACHE_SCHEMA_VERSION", 2)

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
 from backend.config import LANGUAGE_TO_MARIAN_CODE, LOCAL_MODELS, TranslationConfig
+from backend.glossary import Glossary, only_a_term, protect, restore
+
+logger = logging.getLogger(__name__)
 
 try:
     import torch  # noqa: F401 — must import before paddle to avoid DLL conflict
@@ -167,7 +171,9 @@ class MarianMTProvider:
                     )
                     + self.config.max_new_tokens_allowance,
                 )
-                translated = model.generate(**inputs, max_new_tokens=limit)
+                translated = model.generate(
+                    **inputs, max_new_tokens=limit, num_beams=self.config.num_beams
+                )
                 decoded = tokenizer.batch_decode(
                     translated, skip_special_tokens=True
                 )
@@ -248,10 +254,62 @@ class TranslationEngine:
         translated, _, _ = self.translate_mixed_with_timings(items, target_lang)
         return translated
 
+    def _translate_group(
+        self, texts: list[str], source_lang: str, target_lang: str
+    ) -> tuple[list[TranslationResult], float]:
+        timed_translate = getattr(self._provider, "translate_with_timings", None)
+        if callable(timed_translate):
+            return timed_translate(texts, source_lang, target_lang)
+        return self._provider.translate(texts, source_lang, target_lang), 0.0
+
+    def _translate_with_glossary(
+        self, texts: list[str], source_lang: str, target_lang: str, glossary: Glossary
+    ) -> tuple[list[TranslationResult], float]:
+        """Translate with the reader's terms protected.
+
+        A region that is only a term needs no model. A region whose placeholder the model
+        lost is translated again without the glossary, so a glossary never costs a
+        translation."""
+        results: dict[int, TranslationResult] = {}
+        sent: list[tuple[int, str, list[tuple[str, str]]]] = []
+        for index, text in enumerate(texts):
+            term = only_a_term(text, glossary)
+            if term is None:
+                sent.append((index, *protect(text, glossary)))
+            else:
+                results[index] = TranslationResult(
+                    text, term, source_lang, target_lang, 1.0, 0.0
+                )
+        load_ms = 0.0
+        again: list[int] = []
+        if sent:
+            translated, load_ms = self._translate_group(
+                [prepared for _, prepared, _ in sent], source_lang, target_lang
+            )
+            for (index, _, replacements), result in zip(sent, translated):
+                if not replacements:
+                    results[index] = result
+                    continue
+                restored = restore(result.translated_text, replacements) if result.status == "ok" else None
+                if restored is None:
+                    again.append(index)
+                else:
+                    results[index] = replace(
+                        result, original_text=texts[index], translated_text=restored
+                    )
+        if again:
+            translated, more_ms = self._translate_group(
+                [texts[index] for index in again], source_lang, target_lang
+            )
+            load_ms += more_ms
+            results.update(zip(again, translated))
+        return [results[index] for index in range(len(texts))], load_ms
+
     def translate_mixed_with_timings(
         self,
         items: list[tuple[str, str | None]],
         target_lang: str = "en",
+        glossary: Glossary = (),
     ) -> tuple[list[TranslationResult], float, float]:
         """Translate regions that may have different source languages.
 
@@ -293,14 +351,17 @@ class TranslationEngine:
                         status="fallback",
                     )
                 continue
-            timed_translate = getattr(
-                self._provider, "translate_with_timings", None
-            )
-            if callable(timed_translate):
-                translated, load_ms = timed_translate(texts, lang, target_lang)
-                model_load_time_ms += load_ms
+            if glossary:
+                try:
+                    translated, load_ms = self._translate_with_glossary(
+                        texts, lang, target_lang, glossary
+                    )
+                except Exception:
+                    logger.warning("The glossary could not be applied", exc_info=True)
+                    translated, load_ms = self._translate_group(texts, lang, target_lang)
             else:
-                translated = self._provider.translate(texts, lang, target_lang)
+                translated, load_ms = self._translate_group(texts, lang, target_lang)
+            model_load_time_ms += load_ms
             for (idx, _), result in zip(ordered, translated):
                 by_index[idx] = result
 

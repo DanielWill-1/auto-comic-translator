@@ -3,6 +3,8 @@ import {
   DISPLAY_MODES,
   SOURCE_LANGUAGES,
 } from "./constants.js";
+import { isGlossary } from "./glossary-text.js";
+import "./theme.js";
 
 export const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
@@ -19,16 +21,23 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Smart text fitting (Phase 4.1): grow and re-flow translated text so it is readable.
   // Off keeps the text strictly in the source text's box.
   smartTypesetting: true,
+  // Phase 4.7: paint over the source text inside flat-coloured speech bubbles.
+  cleanBubbles: true,
   // Phase 4.4: remember each chapter's progress and bring translations back on reload.
   rememberChapters: true,
   // Phase 4.4: how many pages after the one being read are translated in advance.
   // 0 turns it off.
   translateAhead: 2,
+  // Phase 4.6: the reader's own names and terms, sent with each translation request.
+  glossary: Object.freeze([]),
+  // Light or dark for the popup and the feed; "system" follows the computer.
+  theme: "system",
 });
 
 const SETTING_KEYS = new Set(Object.keys(DEFAULT_SETTINGS));
 const SOURCE_VALUES = new Set(SOURCE_LANGUAGES.map(({ value }) => value));
 const DISPLAY_VALUES = new Set(DISPLAY_MODES.map(({ value }) => value));
+const THEME_VALUES = new Set(globalThis.ACTTheme.CHOICES);
 export const TRANSLATE_AHEAD_CHOICES = Object.freeze([0, 1, 2, 4]);
 
 export function normalizeBackendUrl(value) {
@@ -106,6 +115,10 @@ export async function loadSettings() {
       typeof stored.smartTypesetting === "boolean"
         ? stored.smartTypesetting
         : DEFAULT_SETTINGS.smartTypesetting,
+    cleanBubbles:
+      typeof stored.cleanBubbles === "boolean"
+        ? stored.cleanBubbles
+        : DEFAULT_SETTINGS.cleanBubbles,
     rememberChapters:
       typeof stored.rememberChapters === "boolean"
         ? stored.rememberChapters
@@ -113,6 +126,8 @@ export async function loadSettings() {
     translateAhead: TRANSLATE_AHEAD_CHOICES.includes(stored.translateAhead)
       ? stored.translateAhead
       : DEFAULT_SETTINGS.translateAhead,
+    glossary: isGlossary(stored.glossary) ? stored.glossary : [],
+    theme: THEME_VALUES.has(stored.theme) ? stored.theme : DEFAULT_SETTINGS.theme,
   };
 }
 
@@ -137,11 +152,20 @@ export async function saveSetting(key, value) {
   if (key === "smartTypesetting" && typeof value !== "boolean") {
     throw new Error("Invalid text fitting setting.");
   }
+  if (key === "cleanBubbles" && typeof value !== "boolean") {
+    throw new Error("Invalid clean bubbles setting.");
+  }
   if (key === "rememberChapters" && typeof value !== "boolean") {
     throw new Error("Invalid chapter setting.");
   }
   if (key === "translateAhead" && !TRANSLATE_AHEAD_CHOICES.includes(value)) {
     throw new Error("Choose how many pages to translate ahead.");
+  }
+  if (key === "glossary" && !isGlossary(value)) {
+    throw new Error("Invalid name list.");
+  }
+  if (key === "theme" && !THEME_VALUES.has(value)) {
+    throw new Error("Choose a light or dark theme.");
   }
   if (key === "backendUrl") {
     validatedValue = normalizeBackendUrl(value);

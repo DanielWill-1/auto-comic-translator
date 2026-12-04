@@ -7,6 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from backend.config import API_VERSION, PipelineConfig
+from backend.glossary import active_glossary
 from backend.translate import TranslationEngine
 from backend.pipeline import OCRPipeline
 
@@ -25,6 +26,8 @@ class TranslatedRegion:
     # Phase 4.2: available area around the text (speech bubble / text area), in original
     # image pixels, or None.
     bubble: dict[str, int] | None = None
+    # Phase 4.7: `#rrggbb` that can be painted over the source text, or None.
+    bubble_fill: str | None = None
     # Phase 4.3: index into the result's `layout.panels`, or None.
     panel: int | None = None
 
@@ -135,8 +138,11 @@ class FullPipeline:
             self._translator, "translate_mixed_with_timings", None
         )
         if callable(translate_timed):
+            glossary = active_glossary()
             translations, translation_ms, translation_model_load_ms = (
-                translate_timed(items, target_language)
+                translate_timed(items, target_language, glossary)
+                if glossary
+                else translate_timed(items, target_language)
             )
         else:
             translation_start = time.perf_counter()
@@ -158,6 +164,7 @@ class FullPipeline:
                 translation_status=trans_r.status,
                 fallback_reason=getattr(trans_r, "fallback_reason", None),
                 bubble=getattr(ocr_r, "bubble", None),
+                bubble_fill=getattr(ocr_r, "bubble_fill", None),
                 panel=getattr(ocr_r, "panel", None),
             ))
 
@@ -268,6 +275,8 @@ def full_pipeline_result_to_dict(
             # Additive (Phase 4.2): the speech bubble / text area around the text as
             # {x1, y1, x2, y2} in original image pixels, or null when none was found.
             region["bubble"] = r.bubble
+            # Additive (Phase 4.7): the flat colour of that area around the text, or null.
+            region["bubble_fill"] = r.bubble_fill
             # Additive (Phase 4.3): the index of the page panel this region is in, or null.
             region["panel"] = r.panel
         regions.append(region)

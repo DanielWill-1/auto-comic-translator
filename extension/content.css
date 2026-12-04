@@ -18,11 +18,11 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
   width: min(100%, 38rem) !important;
   margin: 0.75rem auto 1rem !important;
   padding: 0.75rem !important;
-  border: 1px solid #e3a008 !important;
-  border-radius: 0.5rem !important;
-  background: #172033 !important;
-  color: #f8fafc !important;
-  font: 13px/1.45 system-ui, sans-serif !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 12px !important;
+  background: #121214 !important;
+  color: #f4f4f5 !important;
+  font: 13px/1.45 Inter, "Segoe UI", system-ui, sans-serif !important;
   text-align: left !important;
   white-space: normal !important;
   overflow-wrap: anywhere !important;
@@ -49,8 +49,8 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
 .act-dev-result-close {
   min-width: 2rem !important;
   min-height: 2rem !important;
-  border: 1px solid #64748b !important;
-  border-radius: 0.3rem !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 7px !important;
   background: transparent !important;
   cursor: pointer !important;
 }
@@ -64,7 +64,7 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
 }
 
 .act-dev-result-status[data-state="error"] {
-  color: #fecaca !important;
+  color: #fca5a5 !important;
 }
 
 .act-dev-result-list {
@@ -79,7 +79,7 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
 .act-dev-result-details summary {
   margin-top: 0.35rem !important;
   cursor: pointer !important;
-  color: #93c5fd !important;
+  color: #a1a1aa !important;
 }
 
 /* Phase 3.5 development overlay. The bitmap is never modified: translated
@@ -109,8 +109,8 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
   justify-content: center !important;
   padding: 2px 4px !important;
   border-radius: 4px !important;
-  background: rgba(15, 23, 42, 0.85) !important;
-  color: #f8fafc !important;
+  background: rgba(10, 10, 11, 0.86) !important;
+  color: #f4f4f5 !important;
   font-family: system-ui, sans-serif !important;
   font-weight: 600 !important;
   line-height: 1.15 !important;
@@ -127,25 +127,51 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
   overflow-wrap: normal !important;
 }
 
+/* Phase 4.7 clean bubbles: a flat patch over the source text, then the English on it
+   without the dark box. The patch colour and the text's halo are set per region. */
+.act-bubble-patch {
+  position: absolute !important;
+  display: block !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 3px !important;
+  pointer-events: none !important;
+}
+
+.act-translation-region[data-act-clean="dark"] {
+  background: transparent !important;
+  color: #000000 !important;
+}
+
+.act-translation-region[data-act-clean="light"] {
+  background: transparent !important;
+  color: #ffffff !important;
+}
+
 /* Phase 3.6 translation feed. A fixed overlay panel: it never changes the
-   comic reader's layout, and page styles cannot leak into it. */
+   comic reader's layout, and page styles cannot leak into it. It uses the popup's
+   design: dark here, light further down when the panel carries data-act-theme="light". */
 .act-feed {
   all: initial !important;
   position: fixed !important;
   top: 12px !important;
   right: 12px !important;
-  bottom: 12px !important;
-  width: min(30rem, 34vw) !important;
-  min-width: 16rem !important;
+  bottom: 58px !important;
+  width: min(23rem, 34vw) !important;
+  min-width: 17rem !important;
   display: flex !important;
   flex-direction: column !important;
+  gap: 8px !important;
   box-sizing: border-box !important;
   z-index: 2147483100 !important;
-  border: 1px solid #334155 !important;
-  border-radius: 8px !important;
-  background: #0f172a !important;
-  color: #e2e8f0 !important;
-  font: 13px/1.4 system-ui, sans-serif !important;
+  padding: 12px !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 14px !important;
+  background: #0a0a0b !important;
+  color: #f4f4f5 !important;
+  font: 13px/18px Inter, "Segoe UI", system-ui, sans-serif !important;
   text-align: left !important;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
   overflow: hidden !important;
@@ -153,8 +179,11 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
 
 .act-feed * {
   box-sizing: border-box !important;
+  margin: 0;
   font: inherit !important;
   color: inherit !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
 }
 
 .act-feed[data-act-feed-open="false"] {
@@ -164,134 +193,373 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
 .act-feed-header {
   display: flex !important;
   align-items: center !important;
-  justify-content: space-between !important;
-  gap: 0.5rem !important;
-  padding: 0.5rem 0.6rem !important;
-  border-bottom: 1px solid #334155 !important;
-  background: #172033 !important;
+  gap: 6px !important;
+  padding: 0 0 4px 2px !important;
+}
+
+.act-feed-heading {
+  display: flex !important;
+  flex: 1 1 auto !important;
+  flex-direction: column !important;
+  min-width: 0 !important;
 }
 
 .act-feed-title {
-  font-weight: 700 !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
 }
 
+.act-feed-summary {
+  color: #8e8e93 !important;
+  font-size: 11.5px !important;
+  line-height: 15px !important;
+}
+
+.act-feed-theme,
 .act-feed-close {
-  min-width: 1.75rem !important;
-  min-height: 1.75rem !important;
-  border: 1px solid #64748b !important;
-  border-radius: 4px !important;
+  display: flex !important;
+  flex: none !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 30px !important;
+  min-width: 30px !important;
+  height: 30px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 999px !important;
   background: transparent !important;
-  color: inherit !important;
+  color: #a1a1aa !important;
   cursor: pointer !important;
 }
 
+.act-feed-theme:hover,
+.act-feed-close:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: #f4f4f5 !important;
+}
+
+.act-feed .act-icon {
+  display: block !important;
+  width: 14px !important;
+  height: 14px !important;
+  fill: none !important;
+  stroke: currentColor !important;
+  stroke-width: 1.7 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+}
+
+.act-feed .act-icon path {
+  fill: none !important;
+}
+
+/* The button shows where it leads: a sun in the dark, a moon in the light. */
+.act-feed .act-icon.act-icon-moon {
+  display: none !important;
+}
+
 .act-feed-empty {
-  margin: 0.75rem !important;
-  color: #94a3b8 !important;
+  margin: 0 !important;
+  padding: 12px 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 12px !important;
+  background: #121214 !important;
+  color: #8e8e93 !important;
+  font-size: 11.5px !important;
+  line-height: 16px !important;
+}
+
+.act-feed-empty[hidden] {
+  display: none !important;
 }
 
 .act-feed-body {
+  display: flex !important;
   flex: 1 1 auto !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  min-height: 0 !important;
   overflow-y: auto !important;
-  padding: 0.5rem !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent !important;
 }
 
 .act-feed-entry {
-  border: 1px solid #334155 !important;
-  border-radius: 6px !important;
-  margin-bottom: 0.5rem !important;
-  background: #111827 !important;
+  display: block !important;
+  flex: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 12px !important;
+  background: #121214 !important;
   overflow: hidden !important;
 }
 
 .act-feed-entry-active {
-  border-color: #38bdf8 !important;
-  box-shadow: 0 0 0 1px #38bdf8 inset !important;
+  border-color: #8e8e93 !important;
 }
 
 .act-feed-entry-header {
   display: flex !important;
   flex-wrap: wrap !important;
-  align-items: baseline !important;
-  gap: 0.4rem !important;
+  align-items: center !important;
+  gap: 4px 8px !important;
   width: 100% !important;
-  padding: 0.45rem 0.55rem !important;
+  margin: 0 !important;
+  padding: 10px 12px 10px 14px !important;
   border: 0 !important;
-  border-bottom: 1px solid #1f2937 !important;
-  background: #172033 !important;
+  border-radius: 11px 11px 0 0 !important;
+  background: transparent !important;
   color: inherit !important;
   text-align: left !important;
   cursor: pointer !important;
 }
 
-.act-feed-entry-title {
-  font-weight: 700 !important;
+.act-feed-entry-header:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
 }
 
-.act-feed-entry-langs,
+.act-feed-entry-title {
+  font-weight: 600 !important;
+}
+
+.act-feed-entry-langs {
+  display: inline-flex !important;
+  align-items: center !important;
+  height: 18px !important;
+  padding: 0 6px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 5px !important;
+  color: #a1a1aa !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+
+.act-feed-entry-langs:empty {
+  display: none !important;
+}
+
 .act-feed-entry-status {
-  color: #93c5fd !important;
+  display: flex !important;
+  flex-basis: 100% !important;
+  align-items: center !important;
+  gap: 5px !important;
+  color: #8e8e93 !important;
+  font-size: 11.5px !important;
+  line-height: 16px !important;
+}
+
+.act-feed-entry-status::before {
+  width: 5px !important;
+  height: 5px !important;
+  border-radius: 50% !important;
+  background: #10b981 !important;
+  content: "" !important;
+}
+
+.act-feed-entry[data-act-feed-fallbacks="true"] .act-feed-entry-status::before {
+  background: #f59e0b !important;
+}
+
+.act-feed-entry[data-act-feed-state="error"] .act-feed-entry-status::before {
+  background: #ef4444 !important;
 }
 
 .act-feed-entry-body {
-  padding: 0.5rem 0.55rem !important;
-}
-
-.act-feed-region + .act-feed-region {
-  margin-top: 0.6rem !important;
-  padding-top: 0.6rem !important;
-  border-top: 1px dashed #1f2937 !important;
-}
-
-.act-feed-label {
   display: block !important;
-  font-size: 11px !important;
-  letter-spacing: 0.04em !important;
-  text-transform: uppercase !important;
-  color: #94a3b8 !important;
+}
+
+.act-feed-region {
+  display: block !important;
+  padding: 10px 12px 10px 14px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
+}
+
+/* "Original" and "English" are told apart by weight and colour; the words stay for
+   screen readers. */
+.act-feed-label {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  color: #8e8e93 !important;
 }
 
 .act-feed-original,
 .act-feed-translated {
-  margin: 0.15rem 0 0.35rem !important;
+  display: block !important;
   white-space: pre-wrap !important;
   overflow-wrap: anywhere !important;
 }
 
 .act-feed-original {
-  color: #cbd5e1 !important;
+  margin: 0 0 3px !important;
+  color: #8e8e93 !important;
+  font-size: 12px !important;
+  line-height: 17px !important;
 }
 
 .act-feed-translated {
-  color: #f8fafc !important;
-  font-weight: 600 !important;
+  margin: 0 !important;
+  color: #f4f4f5 !important;
+  font-weight: 500 !important;
 }
 
 .act-feed-region[data-act-feed-region="fallback"] .act-feed-translated {
-  color: #fcd34d !important;
+  color: #fbbf24 !important;
+  font-size: 11.5px !important;
   font-weight: 400 !important;
-  font-style: italic !important;
 }
 
 .act-feed-entry[data-act-feed-state="error"] .act-feed-entry-status {
-  color: #fecaca !important;
+  color: #fca5a5 !important;
+}
+
+.act-feed-footer {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 2px 2px 0 !important;
+}
+
+.act-feed-footer-text {
+  color: #8e8e93 !important;
+  font-size: 11px !important;
+  line-height: 14px !important;
+}
+
+.act-feed-dot {
+  display: inline-block !important;
+  flex: none !important;
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 50% !important;
+  background: #10b981 !important;
 }
 
 .act-feed-toggle {
   all: initial !important;
+  box-sizing: border-box !important;
   position: fixed !important;
   right: 12px !important;
   bottom: 12px !important;
   z-index: 2147483100 !important;
-  display: inline-block !important;
-  padding: 0.4rem 0.7rem !important;
-  border: 1px solid #334155 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  height: 36px !important;
+  padding: 0 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
   border-radius: 999px !important;
-  background: #0f172a !important;
-  color: #e2e8f0 !important;
-  font: 600 12px/1 system-ui, sans-serif !important;
+  background: #121214 !important;
+  color: #f4f4f5 !important;
+  font: 500 12px/1 Inter, "Segoe UI", system-ui, sans-serif !important;
   cursor: pointer !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
+}
+
+.act-feed-toggle * {
+  color: inherit !important;
+  font: inherit !important;
+}
+
+.act-feed-toggle-count {
+  font-weight: 600 !important;
+}
+
+.act-feed-toggle-count:empty {
+  display: none !important;
+}
+
+/* --- the feed in light --------------------------------------------------- */
+
+.act-feed[data-act-theme="light"] {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  background: #f7f7f8 !important;
+  color: #0a0a0b !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18) !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-summary,
+.act-feed[data-act-theme="light"] .act-feed-entry-status,
+.act-feed[data-act-theme="light"] .act-feed-original,
+.act-feed[data-act-theme="light"] .act-feed-label,
+.act-feed[data-act-theme="light"] .act-feed-footer-text {
+  color: #6b6b72 !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-theme,
+.act-feed[data-act-theme="light"] .act-feed-close {
+  border-color: rgba(0, 0, 0, 0.09) !important;
+  background: #ffffff !important;
+  color: #52525b !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-theme:hover,
+.act-feed[data-act-theme="light"] .act-feed-close:hover {
+  background: #ececee !important;
+  color: #0a0a0b !important;
+}
+
+.act-feed[data-act-theme="light"] .act-icon.act-icon-moon {
+  display: block !important;
+}
+
+.act-feed[data-act-theme="light"] .act-icon.act-icon-sun {
+  display: none !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-empty {
+  border-color: rgba(0, 0, 0, 0.08) !important;
+  background: #ffffff !important;
+  color: #6b6b72 !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-body {
+  scrollbar-color: rgba(0, 0, 0, 0.14) transparent !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-entry {
+  border-color: rgba(0, 0, 0, 0.08) !important;
+  background: #ffffff !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-entry-active {
+  border-color: #71717a !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-entry-header:hover {
+  background: rgba(0, 0, 0, 0.04) !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-entry-langs {
+  border-color: rgba(0, 0, 0, 0.1) !important;
+  background: #f7f7f8 !important;
+  color: #52525b !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-region {
+  border-top-color: rgba(0, 0, 0, 0.06) !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-translated {
+  color: #0a0a0b !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-region[data-act-feed-region="fallback"] .act-feed-translated {
+  color: #92400e !important;
+}
+
+.act-feed[data-act-theme="light"] .act-feed-entry[data-act-feed-state="error"] .act-feed-entry-status {
+  color: #b91c1c !important;
+}
+
+.act-feed-toggle[data-act-theme="light"] {
+  border-color: rgba(0, 0, 0, 0.12) !important;
+  background: #ffffff !important;
+  color: #0a0a0b !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18) !important;
 }
 
 /* Phase 3.7 per-image status badge. Lives in its own absolutely positioned layer
@@ -321,21 +589,21 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
   align-items: center !important;
   gap: 4px 8px !important;
   max-width: min(18rem, 80vw) !important;
-  padding: 4px 8px !important;
-  border: 1px solid #64748b !important;
-  border-radius: 6px !important;
-  background: rgba(15, 23, 42, 0.94) !important;
-  color: #f8fafc !important;
-  font: 600 12px/1.3 system-ui, sans-serif !important;
+  padding: 5px 10px !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: 10px !important;
+  background: rgba(10, 10, 11, 0.94) !important;
+  color: #f4f4f5 !important;
+  font: 500 12px/1.3 Inter, "Segoe UI", system-ui, sans-serif !important;
   pointer-events: none !important;
 }
 
 .act-status-badge[data-act-badge-kind="failed"] {
-  border-color: #f87171 !important;
+  border-color: #ef4444 !important;
 }
 
 .act-status-badge[data-act-badge-kind="paused"] {
-  border-color: #fbbf24 !important;
+  border-color: #f59e0b !important;
 }
 
 .act-badge-message {
@@ -347,17 +615,17 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
   all: initial !important;
   box-sizing: border-box !important;
   padding: 2px 10px !important;
-  border: 1px solid #93c5fd !important;
-  border-radius: 4px !important;
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  border-radius: 7px !important;
   background: transparent !important;
-  color: #bfdbfe !important;
+  color: #f4f4f5 !important;
   cursor: pointer !important;
-  font: 600 12px/1.3 system-ui, sans-serif !important;
+  font: 600 12px/1.3 Inter, "Segoe UI", system-ui, sans-serif !important;
   pointer-events: auto !important;
 }
 
 .act-badge-retry:hover {
-  background: rgba(147, 197, 253, 0.18) !important;
+  background: rgba(255, 255, 255, 0.12) !important;
 }
 
 .act-badge-retry:focus-visible {
@@ -368,10 +636,11 @@ html[data-act-debug="true"] img[data-act-state="translating"] {
 /* Phase 3.7 keyboard focus: every control the extension adds shows where focus
    is, whatever the page's own styles do. */
 .act-feed-toggle:focus-visible,
+.act-feed-theme:focus-visible,
 .act-feed-close:focus-visible,
 .act-feed-entry-header:focus-visible,
 .act-dev-result-close:focus-visible {
   outline: 2px solid #ffffff !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 4px #1d4ed8 !important;
+  box-shadow: 0 0 0 4px #0a0a0b !important;
 }

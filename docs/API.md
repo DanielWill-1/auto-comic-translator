@@ -35,6 +35,7 @@ regions with bounding boxes in **original input image pixel coordinates**.
 | `source_language` | string | `auto` | `auto`, `ko`, `ja`, `zh`, `zh-Hans`, `zh-Hant` |
 | `target_language` | string | `en` | target language code (currently `en`) |
 | `ocr_profile` | string | server default | `accurate` or `fast` (see *OCR profiles*). Optional and additive; empty or omitted means the server's `ACT_OCR_PROFILE`. Any other value returns `400 UNSUPPORTED_OCR_PROFILE`. `POST /ocr` accepts it too. |
+| `glossary` | string | none | `/translate` only. Optional and additive: a JSON array of `{"source", "target"}` names and terms (see *Glossary*). Empty or omitted means none. |
 
 When `source_language=auto`, OCR runs every installed reader and **each region
 carries the language of the script it was written in** (see *Auto-mode OCR
@@ -107,6 +108,8 @@ regions, the resolved top-level language is `unknown` and `regions` is empty.
 | `regions[].source_language` | The language that region was detected/translated in (may differ per region on mixed-language pages). `null` means OCR supplied no language. |
 | `regions[].translation_status` | `"ok"` = successfully translated. `"fallback"` = local model unavailable or inference failed and the original text was echoed. |
 | `regions[].bbox_points` | Original OCR polygon points retained for clients of the previous response shape. `bbox` is the browser-friendly axis-aligned box. |
+| `regions[].bubble` | Additive: the speech bubble / text area around the text, or `null` (see *Speech bubbles and text areas*). |
+| `regions[].bubble_fill` | Additive: `#rrggbb` that can be painted over the source text inside `bubble`, or `null` (see *Fill colour*). |
 
 ### Auto-mode OCR readers
 
@@ -239,7 +242,7 @@ details and stack traces are not returned.
 
 | HTTP status | Stable error codes and meaning |
 |--------------|-------------------------------|
-| `400` | `EMPTY_IMAGE`, `INVALID_IMAGE`, `UNSUPPORTED_IMAGE_FORMAT`, `UNSUPPORTED_SOURCE_LANGUAGE`, `UNSUPPORTED_TARGET_LANGUAGE`, `INVALID_CONTENT_LENGTH`. |
+| `400` | `EMPTY_IMAGE`, `INVALID_IMAGE`, `UNSUPPORTED_IMAGE_FORMAT`, `UNSUPPORTED_SOURCE_LANGUAGE`, `UNSUPPORTED_TARGET_LANGUAGE`, `UNSUPPORTED_OCR_PROFILE`, `INVALID_GLOSSARY`, `INVALID_CONTENT_LENGTH`. |
 | `413` | `REQUEST_TOO_LARGE` or `IMAGE_TOO_LARGE`. |
 | `422` | `VALIDATION_ERROR`, such as a missing multipart field. |
 | `404` / `405` | `NOT_FOUND` / `METHOD_NOT_ALLOWED`. |
@@ -400,6 +403,18 @@ translation. Lines with no detectable bubble keep the old vertical-proximity gro
 Regions therefore come back in a different number and shape than before on pages with
 bubbles; the response contract is otherwise unchanged.
 
+### Fill colour (`regions[].bubble_fill`)
+
+For a region with a `bubble`, the one colour (`#rrggbb`) a client may paint over the
+source text before drawing the translation, or `null`: do not paint. It is given only when
+at least 90% of a thin band around `bbox`, looked at inside `bubble` only, is close to one
+colour, and at least 30% of the box itself already is that colour. Gradients, screentone,
+artwork and a box with no room around it give `null`, as does any failure.
+
+The band checked reaches `2 + clamp(round(0.08 * s), 2, 6)` image pixels beyond `bbox`,
+where `s` is the box's shorter side. A patch should reach no further, and never outside
+`bubble`.
+
 ## Reading order and panels (`regions[].panel`, `layout`)
 
 Regions are returned **in reading order**, and the extension's translation feed shows them in
@@ -431,6 +446,24 @@ translation more than 3x its source plus 16 tokens is almost always the model ba
 noise), texts are batched by length, and a degenerate repeated-phrase "translation" is
 returned as `translation_status: "fallback"` with the original text, which clients do not
 draw over the image.
+
+## Glossary
+
+`POST /translate` accepts a `glossary` form field: the reader's own names and terms, for
+example `[{"source": "<name as written>", "target": "Seoyeon"}]`. At most 100
+entries; a source is 1-40 printable characters, a target 1-60; the whole field at most
+16000 characters. Anything else returns `400 INVALID_GLOSSARY` (the message never repeats
+the entries).
+
+Matching ignores spaces inside a term (OCR adds them where a line wrapped); a longer term
+takes precedence over a part of it. Matched terms are hidden from the model behind a
+placeholder and written back in English, at most 8 different terms per region. A region
+that is only a term is answered from the glossary without the model. If the model loses a
+placeholder, that region is translated again without the glossary, so a glossary never
+costs a translation. `original_text` and the response format are unchanged.
+
+A non-empty glossary is part of the cache key. The backend does not store the list or
+write it to its logs.
 
 ## OCR profiles
 

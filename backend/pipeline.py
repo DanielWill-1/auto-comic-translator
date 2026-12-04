@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from backend.bubbles import detect_bubbles, group_lines_by_bubble, union_area
+from backend.bubbles import bubble_fill_color, detect_bubbles, group_lines_by_bubble, union_area
 from backend.config import PipelineConfig
 from backend.layout import is_vertical_text, order_boxes, order_page
 from backend.ocr import OCREngine, OCRResponse, OCRResult
@@ -151,11 +151,9 @@ class OCRPipeline:
             grouped_indices.update(indices)
             members = [results[i] for i in indices]
             region = members[0] if len(members) == 1 else self._merge_group(members)
-            merged.append(
-                dataclasses.replace(
-                    region, bubble=union_area([areas[i] for i in indices])
-                )
-            )
+            area = union_area([areas[i] for i in indices])
+            fill = bubble_fill_color(image, self._result_box(region), area, self.config.bubbles)
+            merged.append(dataclasses.replace(region, bubble=area, bubble_fill=fill))
         # Lines with no detectable bubble keep the vertical-proximity grouping.
         leftovers = [r for i, r in enumerate(results) if i not in grouped_indices]
         merged.extend(self._group_by_proximity(leftovers))

@@ -483,7 +483,7 @@ Phase 3   — Chromium extension MVP                    [~]
             3.5 Overlay renderer                       [x]
             3.6 Translation feed                       [x]
             3.7 Reliability / performance / polish     [~] in progress (C.1-C.5 built, owner browser check pending; C.7 open)
-Phase 4   — Advanced reading quality                  [~] in progress (4.1-4.5 built; owner browser check pending)
+Phase 4   — Advanced reading quality                  [~] in progress (4.1-4.7 built; owner browser check pending)
 Phase 5   — Release v1.0.0 on GitHub (re-planned 2026-12-03) [ ] planned
 ```
 
@@ -724,7 +724,17 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   `docs/TRANSLATION_MODELS.md`.
 - **Next:** 4.7.
 
-### Milestone 4.7 — Native-Looking Comic Rendering / Text Cleanup [ ]
+**4.6 progress (2026-12-04): built and measured; not yet verified in a browser.**
+
+- [x] Model comparison: no candidate cleared the bar; MarianMT stays
+  ([`TRANSLATION_MODELS.md`](TRANSLATION_MODELS.md)). Comparison closed, tool removed.
+- [x] 4 beams instead of 6 (`ACT_TRANSLATION_BEAMS`).
+- [x] Glossary for names and terms (popup, `glossary` request field).
+- [ ] Sentence continuation: measured, **not built** (joining hurt ja; the trigger rule
+  would be right for 15 of 83 joins on the samples).
+- **Next:** 4.7.
+
+### Milestone 4.7 — Native-Looking Comic Rendering / Text Cleanup [~]
 
 - **Solves:** English is drawn on top of the source text, so both remain visible
   and the page reads as an annotation rather than a translated comic.
@@ -735,6 +745,24 @@ discover image → lazy queue → OCR → translate → result → overlay → f
   estimation, classical inpainting, and optionally ML-based inpainting.
 - **Out of scope:** generative/AI inpainting as a requirement.
 - **Next:** Phase 4 completion review.
+
+**4.7 progress (2026-12-04): built; not yet verified in a browser.**
+
+- [x] `regions[].bubble_fill` (flat colour or null), `CACHE_PIPELINE_VERSION` 9.
+- [x] Extension patch under the English, popup switch "Clean bubbles".
+- [x] Fixed on the way: a narrow bubble no longer splits words into letter fragments when a
+  normal box can keep them whole.
+- Reach on the 26 samples, drawn at twice their size: Korean 4 of 4 regions clean, Chinese 4
+  of 12, Japanese 11 of 116 (2 of 116 at original size).
+- [ ] Later: better Japanese reach (furigana and tight OCR boxes refuse the colour or leave
+  no room; bubbles split into overlapping regions). Needs better bubble detection and
+  grouping (4.2). Also inpainting for text on artwork.
+- **Next:** the owner's browser check of 4.1-4.7 (checks 27-66).
+
+**Popup redesign (2026-12-04, owner's design): built; not yet verified in a browser.** New
+popup in light and dark with a switch, logo as extension icon, feed redesigned to match,
+matching badges (checks 67-75). To decide before the release: wire up or remove "Preferred display", which nothing
+reads yet.
 
 ### Phase 4 order
 
@@ -811,6 +839,10 @@ distribution, formal audit, broad compatibility matrix) is replaced. Full plan: 
 
 **Goal:** a person who is not the developer can install it on Windows, use it and uninstall
 it by following one page of instructions.
+
+*Preparation done 2026-12-04, before the release work starts:* README rewritten with install
+and run steps, unused files moved to `archive/`, an OCR model download script added, two
+first-install faults fixed (`docs/HANDOFF.md`, "Preparing for Phase 5").
 
 - **5.1 Freeze and clean up:** version 1.0.0, debug UI behind a setting, permissions review,
   `PRIVACY.md`, `THIRD_PARTY_LICENSES.md` (including the downloaded models' licenses).

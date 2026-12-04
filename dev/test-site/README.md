@@ -186,7 +186,7 @@ added and the manifest changed.
 
 **Popup**
 
-14. The popup's **This page** card shows live counts, for example
+14. The popup's site card shows live counts with coloured dots, for example
     `3 translated · 1 queued`, and "Waiting for the backend." while paused. On a
     browser page such as `chrome://extensions` it says the translator is not
     active there.
@@ -214,7 +214,7 @@ Chrome may ask you to approve them.
 **This site (real comic sites)**
 
 19. Open a real comic reader page you are allowed to read, then open the popup. The
-    **This site** card says "Not enabled on <host>. Nothing runs on this site until
+    site card shows the host, an **Off** badge and "Not enabled on <host>. Nothing runs on this site until
     you turn it on." Confirm nothing outlined or injected anything on that page yet.
 20. Press **Enable on this site**. The browser shows ONE prompt naming the site and
     the image servers its pages use. Allow it. The card changes to "Enabled on …".
@@ -299,8 +299,8 @@ Restart the **backend** first, then reload the extension and the page.
 Restart the **backend** first, then reload the extension (an already-enabled site picks up
 the new script by itself) and the page. Use a page with several comic images.
 
-45. Open the popup while reading: "This page" should also show "Chapter: N of M images
-    translated".
+45. Open the popup while reading: the site card should also show "Chapter N of M · x%" over a
+    thin progress bar.
 46. Scroll to one page and wait without scrolling further: the **next two** pages should get
     translated too. Scroll on: they should already be done.
 47. Set "Translate ahead" to Off, reload, and check that only pages near the screen are
@@ -328,6 +328,62 @@ First update the environment: `uv pip install -r requirements.txt`, then restart
     `ACT_OCR_ONEDNN=false` and tell me.
 56. The backend log should not say "OCR failed with oneDNN". A few
     "ReduceMeanCheckIfOneDNNSupport" lines are harmless library output.
+
+## Phase 4.6 checks (names and terms) - NOT YET RUN BY THE OWNER
+
+Restart the **backend** and reload the **extension** first.
+
+57. In the popup, open "Names and terms", add `name as written = English` for a name on a
+    page (copy the original text from the translation feed), press "Save names", then
+    translate a page that has the name and has not been translated yet. Does it come out as
+    you wrote it, and does the rest of the sentence still read normally?
+58. Type a line without `=` and press "Save names": it should name the line number and keep
+    the old list. Close and reopen the popup: the saved list is still there, and the box fits
+    the popup without sideways scrolling.
+59. Change the list and reload the chapter: pages translated with the old list do not come
+    back by themselves; they are translated again with the new list when you reach them.
+60. Empty the box and save: translations behave as they did without a list.
+
+## Phase 4.7 checks (clean bubbles) - NOT YET RUN BY THE OWNER
+
+Restart the **backend** and reload the **extension** first.
+
+61. Translate a Korean or Chinese caption page with "Clean bubbles" on: is the original
+    text gone, the English dark on the bubble's own colour, with no leftover bits of the old
+    characters around it?
+62. Turn "Clean bubbles" off while looking at it: the dark boxes come back at once, without
+    retranslating. Turn it on again.
+63. On a Japanese page, some bubbles are cleaned and others keep the dark box. Look for
+    anything painted over **drawing** or over a bubble's outline, and for bare English lying
+    across other text. Either is a bug: tell me the page.
+64. Note small kana left beside cleaned Japanese text (furigana). This is a known limit; say
+    whether it bothers you.
+65. Resize the window and zoom: patches stay on their text.
+66. Turn "Show translations on image" off: patches and English disappear together and the
+    page is as it was.
+
+## Redesigned popup (2026-12-04)
+
+Reload the extension at `chrome://extensions` first.
+
+67. The toolbar icon and the popup header show the new logo, with no white corners.
+68. Open the popup on the test page: it looks like the design (cards, switches, progress
+    bar). Switch Windows between light and dark: the popup follows.
+69. The popup is taller than the browser allows, so it scrolls. Check nothing is cut off
+    sideways, and say if you would rather have it more compact.
+70. **Tab** through the popup: every switch, list, button and the two collapsed sections
+    show where focus is, and work from the keyboard.
+71. Stop the backend and press the **Connected** pill: it turns to **Offline** with one line
+    saying why. Start it and press again.
+72. Open the translation feed in light and dark; the feed and its button follow the system.
+    Boxes on the artwork stay dark in both.
+73. Press the sun/moon button in the popup: popup and feed change together, and stay that
+    way after closing the popup and reloading the page. Press it again: back to following
+    Windows.
+74. Press the same button in the feed, then open the popup: it matches.
+75. The feed shows its image and region counts, a green, amber or red dot per image, and
+    clicking an image's heading still scrolls to it. Look for page styles leaking into the
+    feed on a real site.
 
 ## Known limits of this fixture
 

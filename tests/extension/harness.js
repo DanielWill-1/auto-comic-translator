@@ -336,6 +336,10 @@ class FakeDocument {
     return new FakeElement(tagName, this);
   }
 
+  createElementNS(_namespace, tagName) {
+    return new FakeElement(tagName, this);
+  }
+
   addEventListener(type, handler) {
     const handlers = this.listeners.get(type) || [];
     handlers.push(handler);
@@ -675,6 +679,7 @@ function createEnvironment(options = {}) {
   load("lib/typesetting.js");
   load("lib/overlay-renderer.js");
   load("lib/status-badge.js");
+  load("lib/theme.js");
   load("lib/translation-feed.js");
   load("lib/chapter-store.js");
   sandbox.ACTTranslationApi = translationApi;
@@ -1069,16 +1074,18 @@ function createFeedEnvironment() {
     getComputedStyle: (element) => element.getComputedStyle(),
   };
   const context = vm.createContext(sandbox);
-  vm.runInContext(
-    fs.readFileSync(path.join(EXTENSION_DIR, "lib/translation-feed.js"), "utf8"),
-    context,
-    { filename: "lib/translation-feed.js" },
-  );
+  for (const name of ["lib/theme.js", "lib/translation-feed.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(EXTENSION_DIR, name), "utf8"), context, {
+      filename: name,
+    });
+  }
 
   const api = sandbox.ACTTranslationFeed;
   const events = [];
+  const themeChanges = [];
   const feed = api.createTranslationFeed({
     onEvent: (event, detail) => events.push({ event, ...detail }),
+    onThemeChange: (preference) => themeChanges.push(preference),
   });
 
   return {
@@ -1086,6 +1093,7 @@ function createFeedEnvironment() {
     api,
     feed,
     events,
+    themeChanges,
     scrollCalls,
     addImage({
       naturalWidth = 436,

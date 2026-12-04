@@ -188,8 +188,11 @@ test("corrupted stored settings fall back to safe defaults", async () => {
     debugMode: false,
     fastMode: false,
     smartTypesetting: true,
+    cleanBubbles: true,
     rememberChapters: true,
     translateAhead: 2,
+    glossary: [],
+    theme: "system",
   });
 });
 
@@ -378,4 +381,36 @@ test("the chapter line reads naturally and offers only what applies", async () =
   const forgotten = formatChapterStatus({ total: 0, forgotten: true });
   assert.match(forgotten.text, /Chapter forgotten/);
   assert.equal(forgotten.canForget, false);
+});
+
+test("the legend counts only what there is, and gives way to a sentence", async () => {
+  const { pageCounts } = await lib("popup-status.js");
+  assert.deepEqual(
+    pageCounts({ ok: true, enabled: true, counts: { success: 2, queued: 0, error: 1 } }),
+    [{ key: "translated", count: 2 }, { key: "failed", count: 1 }],
+  );
+  for (const status of [
+    null,
+    { ok: true, enabled: false, counts: { success: 2 } },
+    { ok: true, enabled: true, paused: true, counts: { queued: 2 } },
+    { ok: true, enabled: true, counts: {} },
+  ]) {
+    assert.equal(pageCounts(status), null);
+  }
+});
+
+test("chapter progress never overfills and never rounds up to 100%", async () => {
+  const { chapterProgress } = await lib("popup-status.js");
+  assert.equal(chapterProgress(null, null), null);
+  assert.equal(chapterProgress({ total: 0 }, null), null);
+  assert.equal(chapterProgress({ total: 5, forgotten: true }, null), null);
+
+  const almost = chapterProgress({ total: 200, translated: 199, noText: 1 }, { counts: { processing: 9 } });
+  assert.equal(almost.label, "199 of 200 · 99% · 1 without text");
+  assert.equal(almost.translatedPercent + almost.translatingPercent, 100);
+
+  const over = chapterProgress({ total: 3, translated: 8 }, { counts: { processing: 2 } });
+  assert.equal(over.translated, 3);
+  assert.equal(over.translatedPercent, 100);
+  assert.equal(over.translatingPercent, 0);
 });

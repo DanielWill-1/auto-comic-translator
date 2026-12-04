@@ -2,7 +2,7 @@
 # Development / test-only dependencies for the Auto Comic Translator.
 #
 # These are NOT required to run the production backend. They are used only
-# by tests, experiments, and development workflows.
+# by tests and development workflows.
 #
 # Runtime: Python 3.13 (verified 2026-12-02). Install the production
 # requirements first, then:  pip install -r requirements-dev.txt
@@ -12,14 +12,6 @@
 requests==2.34.2
 pytest==9.2.0
 httpx==0.29.0
-
-# Progress bar utility, used only in development scripts.
-tqdm==4.70.1
-
-# Paid / non-local translation experiments (experiments/translation/).
-# NOTE: deep_translator talks to the Google Translate endpoint and is
-# intentionally NOT part of the production (local-first) pipeline.
-deep-translator==1.11.4
 
 # Removed on 2026-12-02 (nothing in the repository imports them):
 #   easyocr      - pulls in a second OpenCV (opencv-python-headless) that

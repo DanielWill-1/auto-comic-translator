@@ -284,7 +284,7 @@ Optional:
 - Versioned updates, security/privacy audit, compatibility testing, release docs
 
 Milestone detail, completion definitions, and transition rules live in
-[`ROADMAP.md`](ROADMAP.md). Phase 4 and Phase 5 are planned only; no
+[`ROADMAP.md`](../../docs/ROADMAP.md). Phase 4 and Phase 5 are planned only; no
 implementation method is fixed by this document.
 
 ---
@@ -329,7 +329,7 @@ Installed application
 No technology choices are locked in here. The packaging mechanism, the
 background/companion process shape, and any runtime or quantization change are
 Phase 4/5 decisions that must be evaluated and benchmarked first; milestone
-detail is in [`ROADMAP.md`](ROADMAP.md).
+detail is in [`ROADMAP.md`](../../docs/ROADMAP.md).
 
 ---
 

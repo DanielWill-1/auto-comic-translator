@@ -26,6 +26,71 @@ Checkpoint: 2026-12-02
   release) are **planned only** — see [`ROADMAP.md`](ROADMAP.md). Do not begin
   either until the Phase 3 → Phase 4 gate in that document is met.
 
+## Phase 4.6 (2026-12-04)
+
+- Translation models compared on a reference set (drafted by Claude, unreviewed); MarianMT
+  stays. See [`TRANSLATION_MODELS.md`](TRANSLATION_MODELS.md).
+- 4 beams instead of 6; `CACHE_PIPELINE_VERSION` is 8.
+- Glossary: `backend/glossary.py`, `glossary` form field, popup box
+  (`extension/lib/glossary-text.js`). The list reaches the translation engine through a
+  context variable, like the OCR profile.
+- Sentence continuation measured and not built.
+- The comparison is closed: its tool, tests, `requirements-eval.txt` and downloads were
+  deleted. Older mentions of them below are history.
+
+## Phase 4.7 (2026-12-04)
+
+- `bubble_fill_color` in `backend/bubbles.py`; patch drawing in
+  `extension/lib/overlay-renderer.js` (`cleanRegion`); styles in `content.css`.
+- A region is drawn clean only with a fill colour, English inside the bubble, and no meeting
+  with another box or with untranslated text. All patches lie under all text.
+- Checked by drawing the sample pages with the real extension files in headless Edge. That
+  is not the extension running in a browser: checks 61-66 are still the owner's.
+- Cost: about 3 ms per bubble region.
+
+## Preparing for Phase 5 (2026-12-04)
+
+- **Archive.** `experiments/`, the two first design documents, the hand-run tests
+  (`test_phase1.py`, `test_phase2.py`, `api_test.py`), the translation reference set and the
+  popup design pictures moved to `archive/` (see its README). Paths in older entries of this
+  log are the old ones. `pytest.ini` no longer needs `--ignore`; `deep-translator` and `tqdm`
+  left `requirements-dev.txt`. `.gitattributes` leaves `archive/` out of release downloads.
+- **README** rewritten for someone installing it: requirements, install, run, test page,
+  update, uninstall, settings, troubleshooting, privacy, known limits, developer notes.
+  Pictures in `docs/images/` are rendered from the real extension files with sample data.
+- **Missing setup step.** Nothing in the repository installed the PaddleOCR models; they were
+  only on the developer's machine. New: `scripts/download_ocr_models.py` (`--fast`,
+  `--check`). A real download into an empty cache succeeded.
+- **Found by a clean install:** `scripts/download_models.py` crashed with
+  `UnicodeEncodeError` when its output was redirected on Windows, before saving any model;
+  `cli.py` had the same weakness. Both now write UTF-8.
+- **Found by the same run:** `transformers` fetched each translation model twice (original
+  weights plus a converted copy in the background). The script now sets
+  `DISABLE_SAFETENSORS_CONVERSION`.
+- The Chinese model download stalled once (no data for 11 minutes); running it again was
+  the remedy, and the README says so. The script has no timeout of its own; consider one for
+  `setup.bat` (5.2).
+- **Verified** from a clean copy (without `archive/` and ignored files) with empty model
+  caches on the development machine: install, both downloads, `/ready` 200, one sample per
+  language, `cli.py`. A fresh download with the fix brought one 290 MB copy of the Japanese
+  weights. Suites: backend 420 passed / 15 skipped, extension 484, integration 15.
+
+## Popup redesign (2026-12-04)
+
+- Source: the owner's design boards (dark and light) and the two PNGs in `logo/`.
+- `extension/popup/` rebuilt; theme follows `prefers-color-scheme`. The feed and its button
+  in `content.css` have a light theme too; boxes on the artwork stay dark.
+- Not on the boards and styled to match: Clean bubbles, Names and terms, Developer mode,
+  site enable / disable / update, backend problems, Retry failed.
+- New files: `extension/icons/` (from `logo/logo.png`, corners masked), `extension/fonts/`
+  (see its README).
+- Then the feed was redesigned in the same style (no board for it exists) and a sun/moon
+  button added to the popup and the feed. Setting `theme`: `system`, `light`, `dark`; the
+  rule lives in `extension/lib/theme.js`, a new content script.
+- "Preferred display" is still saved and not read by the content script.
+- Checked by serving the real popup files in headless Edge with the browser APIs and backend
+  stubbed. Not checked in the installed extension: checks 67-75 are the owner's.
+
 ## Future phases
 
 Phase 4 — advanced reading quality: smart typesetting, speech-bubble/text-area

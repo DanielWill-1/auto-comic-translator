@@ -1,5 +1,16 @@
-from transformers import MarianMTModel, MarianTokenizer
+import os
+import sys
 from pathlib import Path
+
+from transformers import MarianMTModel, MarianTokenizer
+
+# transformers would otherwise also fetch a converted copy of every model in the
+# background, doubling the download. The copy saved below is already safetensors.
+os.environ["DISABLE_SAFETENSORS_CONVERSION"] = "1"
+
+# The sample sentences are Japanese, Korean and Chinese. Without this, output redirected
+# on Windows (a log file, a setup script) stops the download with UnicodeEncodeError.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # Derive the repository root from this script's location so the downloaded
 # models land in <repo>/models regardless of the current working directory.

@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Old material kept in the repository but left out of release downloads.
+/archive export-ignore

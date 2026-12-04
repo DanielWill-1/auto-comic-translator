@@ -23,6 +23,7 @@ class El {
   constructor() {
     this.children = [];
     this.dataset = {};
+    this.style = {};
     this.listeners = {};
     this.attrs = {};
     this.textContent = "";
@@ -265,7 +266,7 @@ test("enabling asks the browser once for the site and its image servers, then re
       assert.equal(popup.el("#site-toggle").textContent, "Disable on this site");
       assert.equal(popup.el("#site-error").textContent, "");
       assert.equal(popup.el("#site-toggle").disabled, false);
-      assert.equal(popup.el("#site-count").textContent, "1");
+      assert.equal(popup.el("#site-count").textContent, "2");
     },
   );
 });
@@ -419,9 +420,9 @@ test("every enabled site is listed with an accessibly named Remove button", asyn
     },
     async (popup) => {
       const items = popup.el("#site-list").children;
-      assert.equal(items.length, 2);
-      assert.equal(popup.el("#site-count").textContent, "2");
-      const [name, button] = items[1].children;
+      assert.equal(items.length, 3);
+      assert.equal(popup.el("#site-count").textContent, "3");
+      const [name, button] = items[2].children;
       assert.equal(name.textContent, "b.example");
       assert.equal(button.textContent, "Remove");
       assert.equal(button.getAttribute("aria-label"), "Remove b.example");
@@ -430,19 +431,19 @@ test("every enabled site is listed with an accessibly named Remove button", asyn
       button.fire("click");
       await settle();
       assert.deepEqual(popup.calls.messages.find((m) => m.type === "ACT_DISABLE_SITE").origin, "https://b.example");
-      assert.equal(popup.el("#site-list").children.length, 1);
-      assert.equal(popup.el("#site-count").textContent, "1");
+      assert.equal(popup.el("#site-list").children.length, 2);
+      assert.equal(popup.el("#site-count").textContent, "2");
     },
   );
 });
 
 test("a corrupted saved list is repaired instead of breaking the card", async () => {
   await withPopup({ sites: "garbage" }, (popup) => {
-    assert.equal(popup.el("#site-count").textContent, "0");
+    assert.equal(popup.el("#site-count").textContent, "1");
     assert.equal(popup.el("#site-toggle").textContent, "Enable on this site");
   });
   await withPopup({ sites: [null, 5, { origin: "chrome://x" }, { origin: READER }] }, (popup) => {
-    assert.equal(popup.el("#site-count").textContent, "1");
+    assert.equal(popup.el("#site-count").textContent, "2");
   });
 });
 
@@ -619,5 +620,134 @@ test("the chapter settings load and save", async () => {
     popup.el("#translate-ahead").fire("change");
     await popup.change("#remember-chapters", true);
     assert.deepEqual(popup.calls.stored, [{ translateAhead: 0 }, { rememberChapters: true }]);
+  });
+});
+
+// --- Names and terms (Phase 4.6) -------------------------------------------------------
+
+test("the name list is shown, saved when usable, and a bad line is pointed at", async () => {
+  const glossary = [{ source: "\u7A7A\u5B50", target: "Sorako" }];
+  await withPopup({ settings: { glossary } }, async (popup) => {
+    const box = popup.el("#glossary");
+    assert.equal(box.value, "\u7A7A\u5B50 = Sorako");
+    box.value = "broken line";
+    await popup.click("#glossary-save");
+    assert.match(popup.el("#glossary-error").textContent, /^Line 1:/);
+    assert.deepEqual(popup.store.glossary, glossary);
+    box.value = "A = Anna";
+    await popup.click("#glossary-save");
+    assert.equal(popup.el("#glossary-error").textContent, "");
+    assert.deepEqual(popup.store.glossary, [{ source: "A", target: "Anna" }]);
+  });
+});
+
+// --- redesigned popup ------------------------------------------------------------------
+
+test("the built-in test page leads the site list and cannot be removed", async () => {
+  await withPopup({}, async (popup) => {
+    const [builtIn] = popup.el("#site-list").children;
+    assert.deepEqual(
+      builtIn.children.map((child) => child.textContent),
+      ["127.0.0.1:8080", "Built-in test page"],
+    );
+    assert.equal(popup.el("#site-count").textContent, "1");
+  });
+});
+
+test("the Enabled sites button opens and closes the list", async () => {
+  await withPopup({}, async (popup) => {
+    const list = popup.el("#site-list");
+    const button = popup.el("#sites-button");
+    assert.equal(list.hidden, true);
+    await popup.click("#sites-button");
+    assert.equal(list.hidden, false);
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    await popup.click("#sites-button");
+    assert.equal(list.hidden, true);
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+  });
+});
+
+test("the site row names the host and says whether the extension is on there", async () => {
+  const head = (popup) => [popup.el("#site-host").textContent, popup.el("#site-badge").textContent];
+  await withPopup({ tabUrl: `${FIXTURE}/dev/test-site/` }, (popup) => {
+    assert.deepEqual(head(popup), ["127.0.0.1:8080", "Always on"]);
+  });
+  await withPopup({}, (popup) => {
+    assert.deepEqual(head(popup), ["reader.example", "Off"]);
+  });
+  await withPopup({ sites: [{ origin: READER, extraOrigins: [] }] }, (popup) => {
+    assert.deepEqual(head(popup), ["reader.example", "On"]);
+  });
+  await withPopup({ tabUrl: "about:blank" }, (popup) => {
+    assert.equal(popup.el("#site-host").textContent, "This page");
+    assert.equal(popup.el("#site-badge").hidden, true);
+  });
+});
+
+test("the status pill says Connected and is named for screen readers", async () => {
+  await withPopup({}, (popup) => {
+    assert.equal(popup.el("#connection-label").textContent, "Connected");
+    assert.equal(popup.el("#check-connection").dataset.state, "connected");
+    assert.equal(
+      popup.el("#check-connection").getAttribute("aria-label"),
+      "Backend: Connected. Check again",
+    );
+    assert.equal(popup.el("#connection-message").textContent, "Backend connected.");
+  });
+});
+
+test("a saved backend URL that cannot be used opens the developer options", async () => {
+  await withPopup({ settings: { backendUrl: "not a url" } }, (popup) => {
+    assert.equal(popup.el(".developer").open, true);
+    assert.equal(popup.el("#connection-label").textContent, "Offline");
+  });
+});
+
+const busyPage = (message) =>
+  message.type === "ACT_GET_PAGE_STATUS"
+    ? {
+        ok: true,
+        enabled: true,
+        paused: false,
+        counts: { success: 1, processing: 1, queued: 4, error: 0 },
+        chapter: { total: 10, translated: 1, noText: 0, failed: 0, forgotten: false },
+      }
+    : { ok: true };
+
+test("chapter progress draws the translated and translating share", async () => {
+  await withPopup({ tabMessage: busyPage }, (popup) => {
+    assert.equal(popup.el("#chapter-count").textContent, "1 of 10 · 10%");
+    assert.equal(popup.el("#progress-done").style.width, "10%");
+    assert.equal(popup.el("#progress-busy").style.left, "10%");
+    assert.equal(popup.el("#progress-busy").style.width, "10%");
+    assert.equal(popup.el("#chapter-progress").getAttribute("aria-valuenow"), "1");
+    assert.equal(popup.el("#chapter-progress").getAttribute("aria-valuemax"), "10");
+  });
+});
+
+test("the page counts are drawn as a legend and still read as a sentence", async () => {
+  await withPopup({ tabMessage: busyPage }, (popup) => {
+    const legend = popup.el("#page-legend");
+    assert.equal(legend.hidden, false);
+    const items = legend.children.filter((child) => child.className === "legend-item");
+    assert.deepEqual(items.map((item) => item.dataset.key), ["translated", "translating", "queued"]);
+    assert.equal(popup.el("#page-status-text").textContent, "1 translated · 1 translating · 4 queued");
+    assert.equal(popup.el("#page-status-text").dataset.legend, "true");
+  });
+});
+
+test("a page that cannot be counted shows its sentence instead of a legend", async () => {
+  await withPopup({}, (popup) => {
+    assert.equal(popup.el("#page-legend").hidden, true);
+    assert.equal(popup.el("#page-status-text").dataset.legend, "false");
+  });
+});
+
+test("a forgotten chapter has no progress bar", async () => {
+  await withPopup({ tabMessage: pageWith({ total: 0, forgotten: true }) }, (popup) => {
+    assert.equal(popup.el("#chapter-progress").hidden, true);
+    assert.equal(popup.el("#chapter-block").dataset.progress, "false");
+    assert.match(popup.el("#chapter-text").textContent, /Chapter forgotten/);
   });
 });

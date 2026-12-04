@@ -21,6 +21,7 @@ export const CONTENT_SCRIPT_FILES = Object.freeze([
   "lib/typesetting.js",
   "lib/overlay-renderer.js",
   "lib/status-badge.js",
+  "lib/theme.js",
   "lib/translation-feed.js",
   "lib/translation-api.js",
   "lib/chapter-store.js",

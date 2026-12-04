@@ -25,6 +25,7 @@ from backend.config import (
     SUPPORTED_LANGUAGES,
     TranslationConfig,
 )
+from backend.glossary import Glossary
 
 logger = logging.getLogger("auto-comic-translator.cache")
 
@@ -121,6 +122,7 @@ def processing_config_fingerprint(
     *,
     schema_version: int = CACHE_SCHEMA_VERSION,
     ocr_profile: str | None = None,
+    glossary: Glossary = (),
 ) -> str:
     """Hash only settings and model identities that can affect a result."""
     config = pipeline_config or PipelineConfig(use_gpu=False)
@@ -192,6 +194,9 @@ def processing_config_fingerprint(
             "models": models,
         },
     }
+    if glossary:
+        # Only when there is one, so that results without a glossary keep their keys.
+        fingerprint_data["glossary"] = {"implementation": 1, "entries": [list(e) for e in glossary]}
     encoded = _canonical_json(fingerprint_data).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 

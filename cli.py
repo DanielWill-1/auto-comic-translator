@@ -15,7 +15,13 @@ from backend.full_pipeline import FullPipeline, full_pipeline_result_to_dict
 from backend.utils import decode_image_bytes
 
 
+def use_utf8_output() -> None:
+    """Redirected output on Windows cannot encode the source text without this."""
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> int:
+    use_utf8_output()
     parser = argparse.ArgumentParser(
         description="Auto Comic Translator — OCR + translate a comic image.",
     )

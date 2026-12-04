@@ -90,6 +90,12 @@ MAX_CONCURRENT_INFERENCE: int = _positive_env_int(
 )
 
 
+# Alternatives the translation model weighs per sentence. 4 (since 4.6) scores level with the
+# models' own 6 on the reference set and takes 23-45% less time (docs/TRANSLATION_MODELS.md).
+# ACT_TRANSLATION_BEAMS=6 restores the earlier output.
+TRANSLATION_BEAMS: int = _positive_env_int("ACT_TRANSLATION_BEAMS", 4, 12)
+
+
 def _parse_bool_env(name: str, default: bool) -> bool:
     raw_value = os.getenv(name)
     if raw_value is None:
@@ -149,7 +155,9 @@ CACHE_SCHEMA_VERSION: int = 1
 # 7 (2026-12-03): lines far apart sideways are no longer grouped by shared height.
 # 6 (2026-12-03): regions are in reading order (panels, vertical columns right to left) and
 # lines within a group are joined in reading order; responses carry `panel` and `layout`.
-CACHE_PIPELINE_VERSION: int = 7
+# 8 (2026-12-04): translation uses 4 beams instead of the models' 6.
+# 9 (2026-12-04): regions carry `bubble_fill`.
+CACHE_PIPELINE_VERSION: int = 9
 
 OCR_CONFIDENCE_THRESHOLD: float = 0.15
 OCR_MIN_TEXT_LENGTH: int = 1
@@ -202,6 +210,7 @@ class TranslationConfig:
     # longest input; `max_length` stays the hard ceiling.
     max_new_tokens_factor: float = 3.0
     max_new_tokens_allowance: int = 16
+    num_beams: int = TRANSLATION_BEAMS
 
 
 @dataclass(frozen=True)
@@ -247,6 +256,14 @@ class BubbleConfig:
     edge_touch_fraction: float = 0.05
     # Share of each strip added to the available rectangle that must be inside the fill.
     coverage: float = 0.97
+    # Phase 4.7, the colour that may be painted over a region's source text: this share of
+    # the ring around the text (inside the area) must be within `fill_tolerance` of one
+    # colour, which refuses gradients, screentone and artwork...
+    fill_tolerance: float = 12.0
+    fill_uniformity: float = 0.9
+    # ...and at least this share of the text box itself must already be that colour, so a
+    # drawing behind the text is not wiped out.
+    fill_min_background: float = 0.3
 
 
 @dataclass(frozen=True)

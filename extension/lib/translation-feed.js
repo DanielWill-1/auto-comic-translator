@@ -28,6 +28,16 @@
   const ACTIVITY_ROOT_MARGIN = "-45% 0px -45% 0px";
   const FALLBACK_NOTE = "Translation unavailable — showing original text";
   const ACTIVE_CLASS = "act-feed-entry-active";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  // 24x24 line icons, the same drawing style as the popup's.
+  const ICONS = Object.freeze({
+    sun: [
+      "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z",
+      "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1",
+    ],
+    moon: ["M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"],
+    close: ["M6 6l12 12M18 6L6 18"],
+  });
 
   function defaultLabelFor(code) {
     if (typeof code !== "string" || code === "") {
@@ -41,6 +51,9 @@
     intersectionObserverFactory = globalThis.IntersectionObserver,
     labelFor = defaultLabelFor,
     onEvent = () => {},
+    themeApi = globalThis.ACTTheme,
+    theme = "system",
+    onThemeChange = () => {},
   } = {}) {
     if (!doc) {
       throw new TypeError("A document is required to build the translation feed.");
@@ -50,6 +63,11 @@
     let shell = null;
     let toggleButton = null;
     let closeButton = null;
+    let themeButton = null;
+    let summaryElement = null;
+    let toggleCount = null;
+    let themePreference = theme;
+    let stopWatchingSystem = null;
     let listElement = null;
     let emptyMessage = null;
     let open = false;
@@ -74,6 +92,47 @@
       });
     }
 
+    function createIcon(name) {
+      const svg = doc.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("class", `act-icon act-icon-${name}`);
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      for (const data of ICONS[name]) {
+        const path = doc.createElementNS(SVG_NS, "path");
+        path.setAttribute("d", data);
+        svg.append(path);
+      }
+      return svg;
+    }
+
+    function createSpan(className, text = "") {
+      const span = doc.createElement("span");
+      span.className = className;
+      span.textContent = text;
+      return span;
+    }
+
+    function themeView() {
+      return doc.defaultView || globalThis;
+    }
+
+    function applyTheme() {
+      if (!shell) {
+        return;
+      }
+      const resolved = themeApi.resolve(themePreference, themeView());
+      shell.dataset.actTheme = resolved;
+      toggleButton.dataset.actTheme = resolved;
+      const label = `Switch to ${resolved === "dark" ? "light" : "dark"} mode`;
+      themeButton.setAttribute("aria-label", label);
+      themeButton.setAttribute("title", label);
+    }
+
+    function setTheme(preference) {
+      themePreference = themeApi.normalize(preference);
+      applyTheme();
+    }
+
     function createShell() {
       shell = doc.createElement("aside");
       shell.className = "act-feed";
@@ -92,20 +151,34 @@
 
       const header = doc.createElement("div");
       header.className = "act-feed-header";
+      const heading = doc.createElement("div");
+      heading.className = "act-feed-heading";
       const title = doc.createElement("strong");
       title.className = "act-feed-title";
-      title.textContent = "Translation Feed";
+      title.textContent = "Translation feed";
+      summaryElement = createSpan("act-feed-summary");
+      heading.append(title, summaryElement);
+      themeButton = doc.createElement("button");
+      themeButton.className = "act-feed-theme";
+      themeButton.type = "button";
+      themeButton.append(createIcon("sun"), createIcon("moon"));
+      themeButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setTheme(themeApi.next(themePreference, themeView()));
+        onThemeChange(themePreference);
+      });
       closeButton = doc.createElement("button");
       closeButton.className = "act-feed-close";
       closeButton.type = "button";
-      closeButton.textContent = "×";
+      closeButton.append(createIcon("close"));
       closeButton.setAttribute("aria-label", "Close translation feed");
       closeButton.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
         closeAndReturnFocus();
       });
-      header.append(title, closeButton);
+      header.append(heading, themeButton, closeButton);
 
       emptyMessage = doc.createElement("p");
       emptyMessage.className = "act-feed-empty";
@@ -117,13 +190,22 @@
       listElement.setAttribute("role", "list");
       listElement.setAttribute("aria-label", "Translated regions in reading order");
 
-      shell.append(header, emptyMessage, listElement);
+      const footer = doc.createElement("div");
+      footer.className = "act-feed-footer";
+      const footerDot = createSpan("act-feed-dot");
+      footerDot.setAttribute("aria-hidden", "true");
+      footer.append(footerDot, createSpan("act-feed-footer-text", "Translated on this device."));
+
+      shell.append(header, emptyMessage, listElement, footer);
 
       toggleButton = doc.createElement("button");
       toggleButton.className = "act-feed-toggle";
       toggleButton.dataset.actFeedToggle = "true";
       toggleButton.type = "button";
-      toggleButton.textContent = "Feed";
+      const toggleDot = createSpan("act-feed-dot");
+      toggleDot.setAttribute("aria-hidden", "true");
+      toggleCount = createSpan("act-feed-toggle-count");
+      toggleButton.append(toggleDot, createSpan("act-feed-toggle-label", "Feed"), toggleCount);
       toggleButton.setAttribute("aria-label", "Open translation feed");
       toggleButton.addEventListener("click", (event) => {
         event.preventDefault();
@@ -140,6 +222,9 @@
 
       (doc.body || doc.documentElement).append(shell, toggleButton);
       applyOpenState();
+      applyTheme();
+      showSummary();
+      stopWatchingSystem = themeApi.onSystemChange(themeView(), applyTheme);
       onEvent("shell-created", {});
     }
 
@@ -236,6 +321,23 @@
       }
       record.status.textContent = parts.join(" · ");
       record.element.dataset.actFeedState = "translated";
+      record.element.dataset.actFeedFallbacks = record.fallbackCount > 0 ? "true" : "false";
+    }
+
+    function showSummary() {
+      if (!summaryElement) {
+        return;
+      }
+      const images = records.size;
+      let regions = 0;
+      for (const record of records.values()) {
+        regions += record.regionCount;
+      }
+      summaryElement.textContent =
+        images === 0
+          ? "No pages yet"
+          : `${images} image${images === 1 ? "" : "s"} · ${regions} region${regions === 1 ? "" : "s"}`;
+      toggleCount.textContent = images === 0 ? "" : String(images);
     }
 
     function createRecord(image) {
@@ -317,6 +419,7 @@
       if (emptyMessage) {
         emptyMessage.hidden = ordered.length > 0;
       }
+      showSummary();
     }
 
     function ensureRecord(image) {
@@ -389,6 +492,7 @@
       if (emptyMessage) {
         emptyMessage.hidden = false;
       }
+      showSummary();
       onEvent("cleared", {});
     }
 
@@ -443,11 +547,16 @@
       clear();
       activityObserver?.disconnect?.();
       activityObserver = null;
+      stopWatchingSystem?.();
+      stopWatchingSystem = null;
       shell?.remove();
       toggleButton?.remove();
       shell = null;
       toggleButton = null;
       closeButton = null;
+      themeButton = null;
+      summaryElement = null;
+      toggleCount = null;
       listElement = null;
       emptyMessage = null;
       open = false;
@@ -463,6 +572,7 @@
       clear,
       setCurrent,
       setEnabled,
+      setTheme,
       destroy,
       currentImage: () => currentImage,
       entryCount: () => records.size,

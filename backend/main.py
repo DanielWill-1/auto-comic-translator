@@ -47,6 +47,7 @@ from backend.full_pipeline import (
     full_pipeline_result_to_dict,
     fallbacks_are_repeatable,
 )
+from backend.glossary import Glossary, GlossaryError, parse_glossary, use_glossary
 from backend.ocr import (
     OCREngine,
     OCRResponse,
@@ -120,6 +121,13 @@ def _resolve_ocr_profile(requested: str | None) -> str:
             f"Supported: {list(_backend_config.OCR_PROFILES)}",
         )
     return profile
+
+
+def _resolve_glossary(raw: str | None) -> Glossary:
+    try:
+        return parse_glossary(raw)
+    except GlossaryError as error:
+        raise _request_error(400, "INVALID_GLOSSARY", str(error)) from error
 
 
 def _validate_target_language(target_language: str) -> None:
@@ -655,12 +663,14 @@ async def translate_endpoint(
     source_language: Annotated[str, Form()] = "auto",
     target_language: Annotated[str, Form()] = "en",
     ocr_profile: Annotated[str | None, Form()] = None,
+    glossary: Annotated[str | None, Form()] = None,
 ) -> dict:
     request_started = time.perf_counter()
     validation_started = time.perf_counter()
     _validate_source_language(source_language)
     _validate_target_language(target_language)
     profile = _resolve_ocr_profile(ocr_profile)
+    terms = _resolve_glossary(glossary)
     image_bytes, nd = await _read_image_upload(image)
     validation_time_ms = (time.perf_counter() - validation_started) * 1000
     inference_wait_ms = 0.0
@@ -682,6 +692,7 @@ async def translate_endpoint(
             PipelineConfig(use_gpu=False),
             schema_version=schema_version,
             ocr_profile=profile,
+            glossary=terms,
         )
         identity = build_cache_identity(
             image_bytes,
@@ -700,7 +711,7 @@ async def translate_endpoint(
                 lookup_time_ms=lookup_time_ms,
             )
         else:
-            with use_ocr_profile(profile):
+            with use_ocr_profile(profile), use_glossary(terms):
                 outcome, inference_wait_ms = await _run_limited_inference(
                     _run_translation_with_cache,
                     nd,
@@ -719,7 +730,7 @@ async def translate_endpoint(
             result = _zero_inference_timings(result)
         region_count = result["num_regions"]
     else:
-        with use_ocr_profile(profile):
+        with use_ocr_profile(profile), use_glossary(terms):
             pipeline_result, inference_wait_ms = await _run_limited_inference(
                 _run_translation_request, nd, source_language, target_language
             )

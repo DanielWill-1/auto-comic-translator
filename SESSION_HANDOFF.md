@@ -1,6 +1,6 @@
 # Auto Comic Translator — Session Handoff
 
-Written: 2026-12-03, last updated 2026-12-04 03:11 IST. Read this first when you come back. It says where the project is, what
+Written: 2026-12-03, last updated 2026-12-04. Read this first when you come back. It says where the project is, what
 was done in the last stretch of work, what is verified and what is not, and what to do next.
 
 Deeper references (this file points to them rather than repeating them):
@@ -12,74 +12,57 @@ Deeper references (this file points to them rather than repeating them):
 | HTTP contract (`/translate`, regions, `bubble`, `panel`, `layout`) | `docs/API.md` |
 | Measurements and speed history | `docs/PERFORMANCE.md` |
 | **Working brief for 4.4 → Phase 5, with decisions D1-D5 and a STATUS block** | `prompt.md` |
-| Manual browser checklist (checks 1-56) | `dev/test-site/README.md` |
+| Manual browser checklist (checks 1-75) | `dev/test-site/README.md` |
 
 ---
 
-## 0. LATEST - 2026-12-04, 03:11 IST (+05:30). Start here.
+## 0. LATEST - 2026-12-04 (night, IST). Start here.
 
-Stopped for the day in the middle of **Phase 4.6** (translation model comparison).
+**Phases 4.6 and 4.7 are built, the popup is redesigned to the owner's boards, and the
+repository is prepared for Phase 5.** Nothing in 4.1-4.7 or the redesign has been checked in
+a browser. The next step is the owner's gate.
 
-### Where we stopped
-- **4.5 is built** (oneDNN OCR, PaddlePaddle 3.2.2). Typical page about twice as fast on the
-  samples, output unchanged. `.venv` already updated.
-- **4.6 comparison mostly run.** No challenger scored so far beats MarianMT in any language, so
-  **MarianMT stays for now**. Full tables: `docs/TRANSLATION_MODELS.md`.
+### Repository prep (done last)
+- README rewritten with install and run steps; pictures in `docs/images/`.
+- Legacy and unused files are in `archive/` (see its README); left out of release downloads.
+- New `scripts/download_ocr_models.py`: until now nothing installed the OCR models.
+- Fixed two first-install faults in `scripts/download_models.py` (crash with redirected
+  output; every model downloaded twice). Details: `docs/HANDOFF.md` "Preparing for Phase 5".
+- Verified from a clean copy with empty model caches: install, download, `/ready` 200,
+  Japanese, Korean and Chinese samples translated, `cli.py` ran. Same machine, so the
+  clean-machine test of 5.4 is still to do.
+- Not deleted, for the owner to decide: `.venv-py311/` (6.9 GB, the old Python 3.11
+  environment, ignored by git and unused).
 
-| chrF++ / COMET (provisional) | ja | ko | zh |
-|---|---|---|---|
-| MarianMT (current) | 31.9 / 0.685 | 41.9 / 0.764 | 43.2 / 0.783 |
-| opus-big (zh only) | - | - | 35.6 / 0.770 |
-| M2M100 418M | 23.1 / 0.628 | 27.6 / 0.708 | 34.9 / 0.716 |
-| ELAN-MT (ja only) | 21.1 / 0.596 | - | - |
-| FuguMT (ja only) | not scored yet | - | - |
+### Where it stands
+- 4.6: MarianMT kept (comparison closed), 4 beams, glossary for names. Joining split
+  sentences measured and not built.
+- 4.7: clean bubbles. Strong on Korean captions (4 of 4 sample regions), weak on dense
+  Japanese pages (11 of 116 at twice size): furigana, tight boxes and split bubbles make it
+  keep the dark box. See `docs/ROADMAP.md` 4.7.
 
-- **Owner's limit:** a user downloads at most **2 GB** of translation models (today 0.9 GB).
-- **4 beams instead of 6** (not adopted, owner decides; recommended): quality level, 10 lines
-  take 3.29 -> 1.80 s (ja), 2.40 -> 1.81 s (ko), 2.94 -> 2.26 s (zh); 15 of 153 lines change.
-  No extra download. Adopting it means bumping `CACHE_PIPELINE_VERSION`.
-- The last run (rerun with the game closed) was **stopped by Claude Code because the system ran
-  critically low on memory**. Only the four MarianMT runs had finished.
-- 2026-12-04: deleted the two useless downloads (Qwen3.5 0.8B, too slow on CPU; the Korean
-  opus-tc-big, broken as published). Everything else is kept.
-
-### Nothing since commit `9ff135f phase 4.3` is committed
-That commit holds the work up to 4.4. Uncommitted: all of 4.5 and the start of 4.6
-(see `git status`).
+### Popup redesign
+New popup and feed (light and dark, with a switch in each), logo icons, bundled Inter and
+JetBrains Mono, matching badges. Details in `docs/HANDOFF.md`. Open point: "Preferred display" does nothing yet.
 
 ### Last test results
-Backend 365 passed / 15 skipped, extension 429 passed, real-model integration 15 passed (all
-after 4.5). The comparison tool's 29 tests passed on 2026-12-04; the full suites were **not**
-rerun after they were added (4.6 has not changed backend or extension code).
+After the repository prep: backend 420 passed / 15 skipped, extension 484 passed,
+real-model integration 15 passed. Last sample evaluation (after 4.7): same text as after 4.6
+(`data/eval/post-4.7.json`); the pipeline has not changed since.
+
+### Not committed
+Commit `c8f2104 phase 3.6` holds everything through 4.5 and the start of 4.6. All later work
+is uncommitted (see `git status`); `logo/logo.png` is staged.
 
 ### What we do next, in order
-1. Commit 4.5 and the 4.6 start (when the owner asks).
-2. Owner decides: switch to 4 beams? 
-3. Finish the comparison (close heavy apps first; scoring needs about 3 GB of free RAM). The
-   stored candidate results are partly stale, so rerun all four:
-   ```
-   .venv\Scripts\python scripts\compare_translators.py translate fugumt opus-big elan-bt m2m100-418m --threads 6
-   %USERPROFILE%\.cache\act-eval-venv\Scripts\python.exe scripts\compare_translators.py score
-   ```
-   If Claude Code stops it for low memory again, run these in your own PowerShell window.
-4. Owner reviews the reference translations (`tests/data/translation_reference/*.json`,
-   drafted by Claude). More Korean and Chinese screenshots in `datas/` would help: the samples
-   hold only 4 ko and 12 zh regions, the other lines are written.
-5. Record the model decision (FuguMT is CC-BY-SA: owner's call even if it wins). If nothing
-   wins, 5.3 (adopting a model) is skipped.
-6. Rest of 4.6: join sentences split across bubbles (5.4; plain joining hurt ja and zh with
-   MarianMT) and a glossary for names (5.5). Brief: `prompt.md` section 5.
-7. Phase 4.7, clean bubbles. Then the owner's browser checks for 4.1-4.7 (the gate), then
-   Phase 5, the small GitHub release.
+1. Commit (when the owner asks).
+2. The owner's browser checks 27-75: the Phase 4 -> 5 gate.
+3. Fix what they find.
+4. Phase 5, the small GitHub release.
 
-### On this machine, outside the repository
-| What | Where | Size | Needed for |
-|---|---|---|---|
-| Candidate models (m2m100, opus-big zh, elan, fugumt) | `%USERPROFILE%\.cache\act-eval-models` | about 3.1 GB | step 3 |
-| COMET scoring model | `%USERPROFILE%\.cache\huggingface\hub` | 2.2 GB | step 3 |
-| Scoring environment | `%USERPROFILE%\.cache\act-eval-venv` | 0.9 GB | step 3 |
-
-All three can be deleted once the model decision is recorded; users never download them.
+### Model comparison: closed
+Its downloads (about 6 GB) and the tool were deleted on 2026-12-04; why nothing was
+adopted: `docs/TRANSLATION_MODELS.md`.
 
 ---
 
@@ -104,8 +87,8 @@ Phase 4.2     speech bubble / text area detection               [~] BUILT, not v
 Phase 4.3     panels + reading order                            [~] BUILT, not verified in a browser (checks 39-44)
 Phase 4.4     chapter state, reading ahead                      [~] BUILT, not verified in a browser (checks 45-53)
 Phase 4.5     chapter performance (faster OCR)                  [~] BUILT, not verified in a browser (checks 54-56)
-Phase 4.6     context-aware local translation                   [~] model comparison started, no decision
-Phase 4.7     native-looking rendering / text cleanup           [ ] not started
+Phase 4.6     context-aware local translation                   [~] BUILT, not verified in a browser (checks 57-60)
+Phase 4.7     native-looking rendering / text cleanup           [~] BUILT, not verified in a browser (checks 61-66)
 Phase 5       release v1.0.0 on GitHub (re-planned, small)      [ ] after the Phase 4 -> 5 gate
 ```
 
@@ -199,6 +182,8 @@ Backend tests      .venv\Scripts\python -m pytest -q
 Integration tests  .venv\Scripts\python -m pytest tests/integration -m integration -q -p no:cacheprovider
 Extension tests    node --test "tests/extension/*.test.js"
 Load extension     chrome://extensions -> Developer mode -> Load unpacked -> extension\
+Get the models     .venv\Scripts\python scripts\download_models.py
+                   .venv\Scripts\python scripts\download_ocr_models.py --fast
 ```
 
 Environment switches: `ACT_BUBBLE_DETECTION`, `ACT_LAYOUT_ANALYSIS`, `ACT_OCR_PROFILE`, `ACT_OCR_ONEDNN`,
@@ -220,7 +205,7 @@ runs once, after 4.7:
 ### 1. Owner: browser verification (the Phase 4 -> 5 gate)
 1. Run `uv pip install -r requirements.txt` if the environment is older than 4.5, restart
    the backend, reload the unpacked extension, reload the page.
-2. Run checks **27-56** in `dev/test-site/README.md` (and 1-26 if not done since 3.7).
+2. Run checks **27-66** in `dev/test-site/README.md` (and 1-26 if not done since 3.7).
 3. Compare against the off switches (`ACT_BUBBLE_DETECTION=false`,
    `ACT_LAYOUT_ANALYSIS=false`, `ACT_OCR_ONEDNN=false`) and report any page where the new
    behaviour is worse.

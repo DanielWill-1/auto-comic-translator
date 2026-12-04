@@ -364,7 +364,7 @@
               (preferred - fontPx) * options.fontWeight +
               (width * height) / originalArea +
               (centred ? 0 : options.offCenterPenalty);
-            const candidate = { rect, fontSize: fontPx, lines, cost, added };
+            const candidate = { rect, fontSize: fontPx, lines, cost, added, broken };
             if (added <= options.overlapTolerance * width * height) {
               if (!best || cost < best.cost) {
                 best = candidate;
@@ -391,6 +391,7 @@
       lines: chosen.lines,
       grown: chosen.rect.width > original.width + 0.5 || chosen.rect.height > original.height + 0.5,
       overlaps: !best,
+      broken: chosen.broken,
       truncated: false,
     };
   }
@@ -398,11 +399,13 @@
   /*
    * Layout of one region: inside its speech bubble if it has one and the text fits
    * there, otherwise within the normal caps, then with relaxed caps, and only then
-   * truncated.
+   * truncated. A bubble too narrow to keep the words whole gives way to a normal box
+   * that does.
    */
   function layoutOne(text, original, bounds, obstacles, measure, options, available) {
+    let inBubble = null;
     if (available) {
-      const inBubble = searchLayout(text, original, available, obstacles, measure, {
+      inBubble = searchLayout(text, original, available, obstacles, measure, {
         ...options,
         // Inside the bubble the whole area is fair game; the generic caps exist to stop
         // a box taking over a page, and a bubble is already the right size.
@@ -411,11 +414,14 @@
         maxWidthStretch: Infinity,
         maxHeightStretch: Infinity,
       });
-      if (inBubble) {
+      if (inBubble && !inBubble.broken) {
         return { ...inBubble, relaxed: false, inBubble: true };
       }
     }
     const normal = searchLayout(text, original, bounds, obstacles, measure, options);
+    if (inBubble && (!normal || normal.broken)) {
+      return { ...inBubble, relaxed: false, inBubble: true };
+    }
     if (normal) {
       return { ...normal, relaxed: false, inBubble: false };
     }

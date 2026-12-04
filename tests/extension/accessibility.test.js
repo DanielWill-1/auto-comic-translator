@@ -169,22 +169,35 @@ const CSS = fs.readFileSync(
   "utf8",
 );
 
-function rules() {
+// The stylesheet is dark by default; the feed and its button override some rules when
+// they carry data-act-theme="light".
+const LIGHT_SCOPE = /\.(act-feed|act-feed-toggle)\[data-act-theme="light"\]/;
+
+function rules(theme) {
   const map = new Map();
-  const withoutComments = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const withoutComments = CSS.replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
   for (const [, selectors, body] of withoutComments.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
     const props = {};
     for (const [, name, value] of body.matchAll(/([a-z-]+)\s*:\s*([^;]+);/g)) {
       props[name] = value.replace(/!important/g, "").trim();
     }
-    for (const selector of selectors.split(",").map((part) => part.trim())) {
+    for (let selector of selectors.split(",").map((part) => part.trim())) {
+      if (LIGHT_SCOPE.test(selector)) {
+        if (theme !== "light") continue;
+        // "light feed .x" overrides ".x"; the light feed itself overrides ".act-feed".
+        // These rules come after the base ones in the file, so they win here too.
+        selector = selector
+          .replace(new RegExp(`^${LIGHT_SCOPE.source} `), "")
+          .replace(LIGHT_SCOPE, ".$1");
+      }
       map.set(selector, { ...(map.get(selector) || {}), ...props });
     }
   }
   return map;
 }
 
-const RULES = rules();
+const RULES = rules("dark");
+const LIGHT_RULES = rules("light");
 
 function parseColor(value) {
   const hex = value.match(/^#([0-9a-f]{6})$/i);
@@ -225,14 +238,14 @@ function contrast(foreground, background) {
 const WHITE = { r: 255, g: 255, b: 255, a: 1 };
 const BLACK = { r: 0, g: 0, b: 0, a: 1 };
 
-function colorOf(selector) {
-  const rule = RULES.get(selector);
+function colorOf(selector, theme = RULES) {
+  const rule = theme.get(selector);
   assert.ok(rule?.color, `${selector} must declare a colour`);
   return parseColor(rule.color);
 }
 
-function backgroundOf(selector) {
-  const rule = RULES.get(selector);
+function backgroundOf(selector, theme = RULES) {
+  const rule = theme.get(selector);
   const value = rule?.background ?? rule?.["background-color"];
   assert.ok(value, `${selector} must declare a background`);
   return parseColor(value);
@@ -261,32 +274,45 @@ test("status badge text, message, and Retry are readable on any page", () => {
   assertReadable(".act-badge-retry", ".act-status-badge");
 });
 
-test("every piece of feed text is readable on the feed's backgrounds", () => {
-  const feedBackground = backgroundOf(".act-feed");
-  const entryBackground = backgroundOf(".act-feed-entry");
-  for (const selector of [
-    ".act-feed",
-    ".act-feed-empty",
-    ".act-feed-entry-langs",
-    ".act-feed-label",
-    ".act-feed-original",
-    ".act-feed-translated",
-    ".act-feed-region[data-act-feed-region=\"fallback\"] .act-feed-translated",
-  ]) {
-    const foreground = colorOf(selector);
-    for (const [name, background] of [["feed", feedBackground], ["entry", entryBackground]]) {
-      const ratio = contrast(foreground, blend(background, WHITE));
-      assert.ok(ratio >= 4.5, `${selector} on the ${name} background: ${ratio.toFixed(2)}:1`);
+for (const [theme, ruleSet] of [["dark", RULES], ["light", LIGHT_RULES]]) {
+  test(`every piece of ${theme} feed text is readable on the feed's backgrounds`, () => {
+    const feedBackground = backgroundOf(".act-feed", ruleSet);
+    const entryBackground = backgroundOf(".act-feed-entry", ruleSet);
+    for (const selector of [
+      ".act-feed",
+      ".act-feed-empty",
+      ".act-feed-entry-langs",
+      ".act-feed-entry-status",
+      ".act-feed-summary",
+      ".act-feed-footer-text",
+      ".act-feed-label",
+      ".act-feed-original",
+      ".act-feed-translated",
+      ".act-feed-region[data-act-feed-region=\"fallback\"] .act-feed-translated",
+    ]) {
+      const foreground = colorOf(selector, ruleSet);
+      for (const [name, background] of [["feed", feedBackground], ["entry", entryBackground]]) {
+        const ratio = contrast(foreground, blend(background, WHITE));
+        assert.ok(ratio >= 4.5, `${selector} on the ${name} background: ${ratio.toFixed(2)}:1`);
+      }
     }
-  }
-});
+  });
 
-test("the failed-entry status colour is readable too", () => {
-  const selector = '.act-feed-entry[data-act-feed-state="error"] .act-feed-entry-status';
-  const foreground = colorOf(selector);
-  const ratio = contrast(foreground, blend(backgroundOf(".act-feed"), WHITE));
-  assert.ok(ratio >= 4.5, `${ratio.toFixed(2)}:1`);
-});
+  test(`the failed-entry status colour is readable in the ${theme} feed too`, () => {
+    const selector = '.act-feed-entry[data-act-feed-state="error"] .act-feed-entry-status';
+    const foreground = colorOf(selector, ruleSet);
+    const ratio = contrast(foreground, blend(backgroundOf(".act-feed", ruleSet), WHITE));
+    assert.ok(ratio >= 4.5, `${ratio.toFixed(2)}:1`);
+  });
+
+  test(`the ${theme} feed button is readable on any page`, () => {
+    const ratio = contrast(
+      colorOf(".act-feed-toggle", ruleSet),
+      backgroundOf(".act-feed-toggle", ruleSet),
+    );
+    assert.ok(ratio >= 4.5, `${ratio.toFixed(2)}:1`);
+  });
+}
 
 test("the contrast helper itself matches known WCAG values", () => {
   assert.ok(Math.abs(contrast(BLACK, WHITE) - 21) < 0.01);

@@ -2,7 +2,9 @@ import "../lib/chapter-store.js";
 import { DISPLAY_MODES, SOURCE_LANGUAGES } from "../lib/constants.js";
 import { checkHealth, fetchReadiness } from "../lib/api.js";
 import { loadSites } from "../lib/site-registry.js";
+import { formatGlossary, parseGlossaryText } from "../lib/glossary-text.js";
 import {
+  FIXTURE_ORIGIN,
   hostOf,
   imageOriginsFrom,
   permissionOrigins,
@@ -10,12 +12,14 @@ import {
   siteFor,
 } from "../lib/sites.js";
 import {
+  chapterProgress,
   fastModeAvailability,
   formatChapterStatus,
   formatPageStatus,
   languageAvailability,
   languageNote,
   languagesForMode,
+  pageCounts,
 } from "../lib/popup-status.js";
 import {
   loadSettings,
@@ -23,7 +27,7 @@ import {
   saveSetting,
 } from "../lib/settings.js";
 
-const connectionCard = document.querySelector(".connection-card");
+const connectionLabel = document.querySelector("#connection-label");
 const connectionMessage = document.querySelector("#connection-message");
 const checkButton = document.querySelector("#check-connection");
 const enabledInput = document.querySelector("#enabled");
@@ -37,7 +41,11 @@ const saveFeedback = document.querySelector("#save-feedback");
 const debugModeInput = document.querySelector("#debug-mode");
 const fastModeInput = document.querySelector("#fast-mode");
 const smartTypesettingInput = document.querySelector("#smart-typesetting");
+const cleanBubblesInput = document.querySelector("#clean-bubbles");
 const fastModeNote = document.querySelector("#fast-mode-note");
+const glossaryInput = document.querySelector("#glossary");
+const glossarySave = document.querySelector("#glossary-save");
+const glossaryError = document.querySelector("#glossary-error");
 const languageNoteElement = document.querySelector("#language-note");
 const pageStatusText = document.querySelector("#page-status-text");
 const PAGE_STATUS_REFRESH_MS = 2000;
@@ -48,6 +56,19 @@ const siteHint = document.querySelector("#site-hint");
 const siteError = document.querySelector("#site-error");
 const siteCount = document.querySelector("#site-count");
 const siteList = document.querySelector("#site-list");
+const themeToggle = document.querySelector("#theme-toggle");
+const darkSheet = document.querySelector("#dark-theme");
+let themePreference = "system";
+const siteCard = document.querySelector(".site-card");
+const siteHost = document.querySelector("#site-host");
+const siteBadge = document.querySelector("#site-badge");
+const sitesButton = document.querySelector("#sites-button");
+const developerSection = document.querySelector(".developer");
+const pageLegend = document.querySelector("#page-legend");
+const chapterCount = document.querySelector("#chapter-count");
+const chapterProgressBar = document.querySelector("#chapter-progress");
+const progressDone = document.querySelector("#progress-done");
+const progressBusy = document.querySelector("#progress-busy");
 const chapterBlock = document.querySelector("#chapter-block");
 const chapterText = document.querySelector("#chapter-text");
 const chapterRetry = document.querySelector("#chapter-retry");
@@ -65,9 +86,43 @@ function addOptions(select, options) {
   }
 }
 
+// The pill's word for each backend state. The full sentence goes underneath it when
+// there is something to explain.
+const CONNECTION_LABELS = Object.freeze({
+  connected: "Connected",
+  checking: "Checking\u2026",
+  disconnected: "Offline",
+  incompatible: "Incompatible",
+  "permission-needed": "Needs access",
+  "not-checked": "Not checked",
+});
+
 function showConnection(state, message) {
-  connectionCard.dataset.state = state;
+  const label = CONNECTION_LABELS[state] ?? CONNECTION_LABELS["not-checked"];
+  checkButton.dataset.state = state;
+  checkButton.setAttribute("aria-label", `Backend: ${label}. Check again`);
+  connectionLabel.textContent = label;
+  connectionMessage.dataset.state = state;
   connectionMessage.textContent = message;
+}
+
+// Draw the saved light/dark choice: the dark sheet is forced on, forced off, or left
+// to follow the system.
+function applyTheme() {
+  const { DARK_QUERY, resolve } = globalThis.ACTTheme;
+  const forced = { dark: "all", light: "not all" }[themePreference];
+  darkSheet.media = forced ?? DARK_QUERY;
+  const theme = resolve(themePreference);
+  themeToggle.dataset.theme = theme;
+  const label = `Switch to ${theme === "dark" ? "light" : "dark"} mode`;
+  themeToggle.setAttribute("aria-label", label);
+  themeToggle.setAttribute("title", label);
+}
+
+async function toggleTheme() {
+  themePreference = globalThis.ACTTheme.next(themePreference);
+  applyTheme();
+  await persistPreference("theme", themePreference);
 }
 
 function showBackendError(message) {
@@ -128,12 +183,48 @@ async function askPage(message) {
   return null;
 }
 
-function showChapter(summary) {
+function showChapter(summary, status) {
   const view = formatChapterStatus(summary);
+  const progress = view === null ? null : chapterProgress(summary, status);
   chapterBlock.hidden = view === null;
+  chapterBlock.dataset.progress = String(progress !== null);
   chapterText.textContent = view?.text ?? "";
+  chapterCount.textContent = progress?.label ?? "";
+  chapterProgressBar.hidden = progress === null;
+  if (progress !== null) {
+    chapterProgressBar.setAttribute("aria-valuemax", String(progress.total));
+    chapterProgressBar.setAttribute("aria-valuenow", String(progress.translated));
+    progressDone.style.width = `${progress.translatedPercent}%`;
+    progressBusy.style.left = `${progress.translatedPercent}%`;
+    progressBusy.style.width = `${progress.translatingPercent}%`;
+  }
   chapterRetry.hidden = view?.canRetry !== true;
   chapterForget.hidden = view?.canForget !== true;
+}
+
+function textSpan(className, text) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+
+// The coloured counts ("1 translated, 1 translating, 4 queued") drawn from the same
+// numbers as the sentence screen readers get.
+function showLegend(entries) {
+  pageLegend.hidden = entries === null;
+  pageStatusText.dataset.legend = String(entries !== null);
+  const nodes = [];
+  for (const { key, count } of entries ?? []) {
+    if (nodes.length > 0) {
+      nodes.push(textSpan("legend-separator", "\u00B7"));
+    }
+    const item = textSpan("legend-item", "");
+    item.dataset.key = key;
+    item.append(textSpan("legend-count", String(count)), ` ${key}`);
+    nodes.push(item);
+  }
+  pageLegend.replaceChildren(...nodes);
 }
 
 // Ask the active tab's content script what it is doing.
@@ -142,7 +233,8 @@ async function refreshPageStatus() {
   const { text, tone } = formatPageStatus(status);
   pageStatusText.textContent = text;
   pageStatusText.dataset.tone = tone;
-  showChapter(status?.ok === true ? status.chapter : null);
+  showLegend(pageCounts(status));
+  showChapter(status?.ok === true ? status.chapter : null, status);
 }
 
 async function chapterAction(type, done) {
@@ -170,22 +262,41 @@ function showSiteError(message) {
   siteError.textContent = message;
 }
 
+// The built-in test page is always on, so it is listed first and has no Remove.
+function builtInSiteItem() {
+  const item = document.createElement("li");
+  item.append(
+    textSpan("site-name", hostOf(FIXTURE_ORIGIN)),
+    textSpan("site-origin-note", "Built-in test page"),
+  );
+  return item;
+}
+
 function renderSiteList() {
-  siteCount.textContent = String(enabledSites.length);
   const items = enabledSites.map((site) => {
     const item = document.createElement("li");
-    const name = document.createElement("span");
-    name.textContent = hostOf(site.origin);
+    const name = textSpan("site-name", hostOf(site.origin));
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "text-button";
+    remove.className = "link danger";
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove ${hostOf(site.origin)}`);
     remove.addEventListener("click", () => removeSite(site.origin));
     item.append(name, remove);
     return item;
   });
-  siteList.replaceChildren(...items);
+  siteCount.textContent = String(items.length + 1);
+  siteList.replaceChildren(builtInSiteItem(), ...items);
+}
+
+const SITE_BADGES = Object.freeze({ fixture: "Always on", enabled: "On", disabled: "Off" });
+
+function showSiteHead(state) {
+  siteCard.dataset.kind = state.kind;
+  siteHost.textContent = state.host || "This page";
+  const badge = SITE_BADGES[state.kind] ?? "";
+  siteBadge.textContent = badge;
+  siteBadge.hidden = badge === "";
 }
 
 async function refreshSite() {
@@ -197,11 +308,14 @@ async function refreshSite() {
     activeTab = null;
   }
   const state = siteCardState(activeTab?.url, enabledSites);
+  showSiteHead(state);
   siteText.textContent = state.text;
   const canToggle = state.kind === "enabled" || state.kind === "disabled";
   siteToggle.hidden = !canToggle;
   siteToggle.textContent =
     state.kind === "enabled" ? "Disable on this site" : "Enable on this site";
+  // Turning a site on is the main action; turning it off should not look like one.
+  siteToggle.className = state.kind === "enabled" ? "button button-quiet" : "button";
   siteUpdate.hidden = state.kind !== "enabled";
   siteHint.hidden = state.kind !== "disabled";
   renderSiteList();
@@ -291,6 +405,14 @@ async function persistPreference(key, value) {
   }
 }
 
+async function saveGlossary() {
+  const { entries, error } = parseGlossaryText(glossaryInput.value);
+  glossaryError.textContent = error || "";
+  if (error) return;
+  glossaryInput.value = formatGlossary(entries);
+  await persistPreference("glossary", entries);
+}
+
 async function saveBackendUrl() {
   let normalizedUrl;
   try {
@@ -302,6 +424,7 @@ async function saveBackendUrl() {
     showBackendError(message);
     showConnection("not-checked", "Backend URL is invalid.");
     showSaveFeedback("");
+    developerSection.open = true;
     backendInput.focus();
     return null;
   }
@@ -321,6 +444,7 @@ async function runHealthCheck(baseUrl = backendInput.value) {
     const message =
       error instanceof Error ? error.message : "Enter a valid backend URL.";
     showBackendError(message);
+    developerSection.open = true;
     showConnection("disconnected", "Backend URL needs attention.");
     return;
   }
@@ -329,7 +453,6 @@ async function runHealthCheck(baseUrl = backendInput.value) {
   showBackendError("");
   showConnection("checking", "Checking backend…");
   checkButton.disabled = true;
-  checkButton.textContent = "Checking…";
   const result = await checkHealth(normalizedUrl);
   showConnection(result.state, result.message);
   if (result.state === "connected") {
@@ -339,7 +462,6 @@ async function runHealthCheck(baseUrl = backendInput.value) {
     applyReadiness();
   }
   checkButton.disabled = false;
-  checkButton.textContent = "Check";
 }
 
 async function handleConnectionCheck() {
@@ -350,6 +472,8 @@ async function handleConnectionCheck() {
 }
 
 async function initialize() {
+  // The list starts closed; the button above it opens it.
+  siteList.hidden = true;
   addOptions(sourceSelect, SOURCE_LANGUAGES);
   addOptions(
     displaySelect,
@@ -358,6 +482,9 @@ async function initialize() {
 
   try {
     const settings = await loadSettings();
+    themePreference = settings.theme;
+    applyTheme();
+    globalThis.ACTTheme.onSystemChange(globalThis, applyTheme);
     enabledInput.checked = settings.enabled;
     showOverlaysInput.checked = settings.showOverlays;
     sourceSelect.value = settings.sourceLanguage;
@@ -365,8 +492,10 @@ async function initialize() {
     debugModeInput.checked = settings.debugMode;
     fastModeInput.checked = settings.fastMode;
     smartTypesettingInput.checked = settings.smartTypesetting;
+    cleanBubblesInput.checked = settings.cleanBubbles;
     translateAheadSelect.value = String(settings.translateAhead);
     rememberChaptersInput.checked = settings.rememberChapters;
+    glossaryInput.value = formatGlossary(settings.glossary);
     backendInput.value = settings.backendUrl;
     void refreshSite();
     void refreshPageStatus();
@@ -391,6 +520,16 @@ sourceSelect.addEventListener("change", () => {
   void refreshReadiness(backendInput.value);
 });
 
+themeToggle.addEventListener("click", () => {
+  void toggleTheme();
+});
+
+sitesButton.addEventListener("click", () => {
+  const open = siteList.hidden;
+  siteList.hidden = !open;
+  sitesButton.setAttribute("aria-expanded", String(open));
+});
+
 siteToggle.addEventListener("click", () => {
   const state = siteCardState(activeTab?.url, enabledSites);
   if (state.kind === "enabled") {
@@ -404,6 +543,10 @@ siteUpdate.addEventListener("click", () => {
   void enableOrUpdateSite();
 });
 
+cleanBubblesInput.addEventListener("change", () => {
+  persistPreference("cleanBubbles", cleanBubblesInput.checked);
+});
+
 smartTypesettingInput.addEventListener("change", () => {
   persistPreference("smartTypesetting", smartTypesettingInput.checked);
 });
@@ -412,6 +555,10 @@ fastModeInput.addEventListener("change", () => {
   persistPreference("fastMode", fastModeInput.checked);
   // The installed languages can differ between the two model sets.
   applyReadiness();
+});
+
+glossarySave.addEventListener("click", () => {
+  void saveGlossary();
 });
 
 translateAheadSelect.addEventListener("change", () => {

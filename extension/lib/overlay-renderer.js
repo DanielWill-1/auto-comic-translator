@@ -22,6 +22,9 @@
   const MAX_FONT_PX = 22;
   const FONT_HEIGHT_RATIO = 0.5;
   const LAYER_Z_INDEX = 2147483000;
+  // Another box may cover this share of the smaller one before a region is no longer
+  // drawn clean (bare text under, or over, another box cannot be read).
+  const CLEAN_OVERLAP_TOLERANCE = 0.04;
   const OBJECT_FIT_VALUES = new Set([
     "fill",
     "contain",
@@ -172,12 +175,54 @@
     );
   }
 
+  // Black or white, whichever reads better on `fill` (#rrggbb); one of them always
+  // reaches a contrast of 4.5:1.
+  function inkFor(fill) {
+    const [red, green, blue] = [1, 3, 5].map((at) => {
+      const channel = parseInt(fill.slice(at, at + 2), 16) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? "dark" : "light";
+  }
+
+  // How far, in image pixels, the patch reaches past the OCR box, which is often tighter
+  // than its glyphs. It is exactly the band the backend checked for being one flat colour
+  // (docs/API.md, `bubble_fill`).
+  function patchPad({ x1, y1, x2, y2 }) {
+    return 2 + clamp(Math.round(0.08 * Math.min(x2 - x1, y2 - y1)), 2, 6);
+  }
+
+  // The patch over a region's source text: its box, padded, never past its bubble.
+  function patchBox({ bbox, bubble }) {
+    const pad = patchPad(bbox);
+    return {
+      x1: Math.max(bubble.x1, bbox.x1 - pad),
+      y1: Math.max(bubble.y1, bbox.y1 - pad),
+      x2: Math.min(bubble.x2, bbox.x2 + pad),
+      y2: Math.min(bubble.y2, bbox.y2 + pad),
+    };
+  }
+
+  // Whether `rect` shares more than a sliver with any of `others`.
+  function collides(rect, others) {
+    return others.some((other) => {
+      const shared = other ? intersectRects(rect, other) : null;
+      if (!shared) {
+        return false;
+      }
+      const smaller = Math.min(rect.width * rect.height, other.width * other.height);
+      return shared.width * shared.height > CLEAN_OVERLAP_TOLERANCE * smaller;
+    });
+  }
+
   function createOverlayRenderer({
     document: doc = globalThis.document,
     resizeObserverFactory = globalThis.ResizeObserver,
     styleOf = (element) => globalThis.getComputedStyle(element),
     typesetting = globalThis.ACTTypesetting,
     smart = true,
+    clean = true,
     onEvent = () => {},
   } = {}) {
     if (!doc) {
@@ -190,6 +235,9 @@
     // switched off, regions keep the original behaviour: the source box, a font from
     // its height, and the browser's own wrapping.
     let smartTypesetting = smart !== false;
+    // Clean bubbles (Phase 4.7): paint over the source text where the backend found a
+    // flat-coloured bubble and the English fits inside it.
+    let cleanBubbles = clean !== false;
     let textMeasure = null;
 
     function layerOrigin(layer) {
@@ -273,6 +321,37 @@
       return element;
     }
 
+    // Turns a fitted region into a clean one and returns the patch that hides its source
+    // text, or null to keep the usual look. English that does not fit inside the bubble,
+    // or that meets another box or untranslated text (`others`), keeps the usual look:
+    // nothing outside the bubble is painted, and bare text never lies over other text.
+    function cleanRegion(element, region, layout, geometry, others) {
+      if (
+        !cleanBubbles ||
+        !region.bubble_fill ||
+        !layout.inBubble ||
+        layout.overlaps ||
+        collides(layout.rect, others)
+      ) {
+        return null;
+      }
+      const rect = mapRegionRect({ bbox: patchBox(region) }, geometry);
+      if (!rect) {
+        return null;
+      }
+      const patch = doc.createElement("div");
+      patch.className = "act-bubble-patch";
+      patch.dataset.actBubblePatch = "true";
+      patch.style.left = `${rect.left}px`;
+      patch.style.top = `${rect.top}px`;
+      patch.style.width = `${rect.width}px`;
+      patch.style.height = `${rect.height}px`;
+      patch.style.backgroundColor = region.bubble_fill;
+      element.dataset.actClean = inkFor(region.bubble_fill);
+      element.style.textShadow = `0 0 2px ${region.bubble_fill}, 0 0 3px ${region.bubble_fill}`;
+      return patch;
+    }
+
     function layoutItems(items, geometry) {
       if (!smartTypesetting || !typesetting?.layoutRegions || items.length === 0) {
         return null;
@@ -332,33 +411,44 @@
       }
       const geometry = measure(image, record, payload);
       const items = [];
+      // Where source text stays visible because nothing is drawn for it.
+      const untouched = [];
       for (const region of payload.regions || []) {
-        // A fallback region carries the untranslated original text; drawing it
-        // over its own source text would not help a reader, so it is skipped.
-        if (region?.translation_status === "fallback") {
-          continue;
-        }
-        if (
-          typeof region?.translated_text !== "string" ||
-          region.translated_text.trim() === ""
-        ) {
-          continue;
-        }
         const rect = mapRegionRect(region, geometry);
         if (!rect) {
+          continue;
+        }
+        // A fallback region carries the untranslated original text; drawing it
+        // over its own source text would not help a reader, so it is skipped.
+        if (
+          region.translation_status === "fallback" ||
+          typeof region.translated_text !== "string" ||
+          region.translated_text.trim() === ""
+        ) {
+          untouched.push(rect);
           continue;
         }
         items.push({ region, rect });
       }
 
       const layouts = layoutItems(items, geometry);
-      const elements = items.map((item, index) =>
-        layouts?.[index]
-          ? createFittedElement(layouts[index])
-          : createRegionElement(item.region, item.rect),
-      );
+      const patches = [];
+      const elements = items.map((item, index) => {
+        const layout = layouts?.[index];
+        if (!layout) {
+          return createRegionElement(item.region, item.rect);
+        }
+        const element = createFittedElement(layout);
+        const others = layouts.map((other, at) => (at === index ? null : (other?.rect ?? items[at].rect)));
+        const patch = cleanRegion(element, item.region, layout, geometry, [...others, ...untouched]);
+        if (patch) {
+          patches.push(patch);
+        }
+        return element;
+      });
 
-      record.layer.replaceChildren(...elements);
+      // Every patch goes under every text box, so no patch can hide any English.
+      record.layer.replaceChildren(...patches, ...elements);
       record.regionCount = elements.length;
       return elements.length;
     }
@@ -401,6 +491,19 @@
       }
     }
 
+    function setCleanBubbles(value) {
+      const next = value !== false;
+      if (next === cleanBubbles) {
+        return;
+      }
+      cleanBubbles = next;
+      for (const [image, record] of records) {
+        if (image.isConnected) {
+          draw(image, record);
+        }
+      }
+    }
+
     function remove(image) {
       const record = records.get(image);
       if (!record) {
@@ -431,6 +534,7 @@
       removeAll,
       cleanup,
       setSmartTypesetting,
+      setCleanBubbles,
       isSmartTypesetting: () => smartTypesetting && Boolean(typesetting?.layoutRegions),
       hasOverlay: (image) => records.has(image),
       overlayCount: () => records.size,
@@ -443,6 +547,8 @@
     MIN_FONT_PX,
     MAX_FONT_PX,
     LAYER_Z_INDEX,
+    patchPad,
+    inkFor,
     computeDrawnRect,
     computeLayerOrigin,
     mapRegionRect,

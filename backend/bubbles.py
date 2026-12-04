@@ -297,6 +297,62 @@ def detect_bubbles(
     return results
 
 
+def bubble_fill_color(
+    image: NDArray[np.uint8],
+    box: Sequence[float],
+    area: dict[str, int],
+    config: BubbleConfig | None = None,
+) -> str | None:
+    """The colour (``#rrggbb``) that can be painted over the text in ``box``, or None.
+
+    Phase 4.7. ``area`` is the region's available area; nothing outside it is looked at,
+    because nothing outside it is painted. A colour is given only when the surroundings
+    of the text are close to one flat colour. Anything else, including a failure here,
+    is None: the source text is then left alone."""
+    config = config or BubbleConfig()
+    try:
+        return _fill_color(image, box, area, config)
+    except Exception:  # noqa: BLE001 - an optional rendering hint must never fail a request
+        logger.warning("bubble fill colour failed for one region", exc_info=True)
+        return None
+
+
+def _fill_color(
+    image: NDArray[np.uint8], box: Sequence[float], area: dict[str, int], config: BubbleConfig
+) -> str | None:
+    if image is None or image.ndim != 3 or image.shape[2] != 3:
+        return None
+    height, width = image.shape[:2]
+    text = _clamp_box(box, width, height)
+    bounds = _clamp_box((area["x1"], area["y1"], area["x2"], area["y2"]), width, height)
+    if text is None or bounds is None:
+        return None
+    x1, y1, x2, y2 = text
+    thickness = int(np.clip(round(0.08 * min(x2 - x1, y2 - y1)), 2, 6))
+    reach = config.ring_gap_px + thickness
+    left, top = max(bounds[0], x1 - reach), max(bounds[1], y1 - reach)
+    right, bottom = min(bounds[2], x2 + reach), min(bounds[3], y2 + reach)
+    roi = image[top:bottom, left:right]
+    if roi.shape[0] < 8 or roi.shape[1] < 8:
+        return None
+    lab = cv2.GaussianBlur(cv2.cvtColor(roi, cv2.COLOR_RGB2LAB), (3, 3), 0)
+    local = (x1 - left, y1 - top, x2 - left, y2 - top)
+    ring = _ring_pixels(lab, local, config.ring_gap_px, thickness)
+    if ring is None or len(ring[0]) < config.min_ring_pixels:
+        return None
+    pixels, ring_x, ring_y = ring
+    typical = np.median(pixels, axis=0).astype(np.float64)
+    near = _color_distance(pixels, typical) <= config.fill_tolerance
+    if np.mean(near) < config.fill_uniformity:
+        return None
+    inside = lab[local[1] : local[3], local[0] : local[2]]
+    if np.mean(_color_distance(inside, typical) <= config.fill_tolerance) < config.fill_min_background:
+        return None
+    # The colour itself comes from the unconverted pixels, so white stays white.
+    red, green, blue = (int(round(v)) for v in np.median(roi[ring_y[near], ring_x[near]], axis=0))
+    return f"#{red:02x}{green:02x}{blue:02x}"
+
+
 def _center_inside(box: Box, area: dict[str, int]) -> bool:
     cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     return area["x1"] <= cx <= area["x2"] and area["y1"] <= cy <= area["y2"]

@@ -5,198 +5,245 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Auto Comic Translator</title>
     <link rel="stylesheet" href="popup.css">
+    <link id="dark-theme" rel="stylesheet" href="popup-dark.css" media="(prefers-color-scheme: dark)">
     <script type="module" src="popup.js"></script>
   </head>
   <body>
-    <main class="popup-shell">
+    <main class="popup">
       <header class="header">
-        <div class="brand-mark" aria-hidden="true">A</div>
-        <div>
+        <img class="logo" src="../icons/icon-128.png" alt="" width="30" height="30">
+        <div class="brand">
           <h1>Auto Comic Translator</h1>
           <p class="subtitle">Local translation preferences</p>
         </div>
-      </header>
-
-      <section class="connection-card" aria-labelledby="connection-heading">
-        <div class="connection-copy">
-          <span id="connection-indicator" class="status-dot" aria-hidden="true"></span>
-          <div>
-            <h2 id="connection-heading">Backend status</h2>
-            <p id="connection-message" role="status" aria-live="polite">
-              Checking…
-            </p>
-          </div>
-        </div>
-        <button id="check-connection" class="text-button" type="button">
-          Check
+        <button id="theme-toggle" class="theme-button" type="button" aria-label="Switch light or dark mode">
+          <svg class="icon icon-moon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
+          <svg class="icon icon-sun" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z"></path><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"></path></svg>
         </button>
+        <button id="check-connection" class="status-pill" type="button" data-state="checking">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="connection-label">Checking…</span>
+        </button>
+      </header>
+      <!-- Read out always; shown only when there is a problem to explain. -->
+      <p id="connection-message" class="connection-message" role="status" aria-live="polite" data-state="checking">Checking backend…</p>
+
+      <section class="card" aria-label="Translator">
+        <div class="row row-head">
+          <div class="copy">
+            <label class="title title-strong" for="enabled">Translator</label>
+            <p class="desc">Auto near viewport · <kbd>Alt</kbd> + Click for one image</p>
+          </div>
+          <span class="switch">
+            <input id="enabled" type="checkbox" role="switch">
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </div>
+        <div class="lang-wrap">
+          <div class="lang-bar">
+            <div class="lang-source">
+              <label class="sr" for="source-language">Source language</label>
+              <select id="source-language" aria-describedby="language-note"></select>
+              <svg class="icon chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+            </div>
+            <svg class="icon lang-arrow" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg>
+            <div class="lang-target" title="Only target available">
+              <span>English</span>
+              <span class="sr">, only target available</span>
+              <svg class="icon lock" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>
+            </div>
+          </div>
+          <p id="language-note" class="note" aria-live="polite"></p>
+        </div>
       </section>
 
-      <section class="site-card" aria-labelledby="site-heading">
-        <h2 id="site-heading">This site</h2>
-        <p id="site-text" class="site-text" role="status" aria-live="polite">Checking…</p>
-        <div class="site-actions">
-          <button id="site-toggle" class="text-button" type="button" hidden></button>
-          <button id="site-update" class="text-button" type="button" hidden>
-            Update image servers
+      <section class="card site-card" aria-label="This site and page">
+        <div class="site-head">
+          <span id="site-host" class="site-host">This site</span>
+          <span id="site-badge" class="badge" hidden></span>
+          <button id="sites-button" class="ghost sites-button" type="button" aria-expanded="false" aria-controls="site-list">
+            Enabled sites <span id="site-count" class="count">0</span>
+            <svg class="icon chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
           </button>
         </div>
-        <p id="site-hint" class="field-hint" hidden>
-          Your browser will ask to let this extension read this site, and the image
-          servers its comic pages come from. Nothing runs on a site until you allow it.
-        </p>
-        <p id="site-error" class="field-error" aria-live="polite"></p>
-        <details class="enabled-sites">
-          <summary>Enabled sites (<span id="site-count">0</span>)</summary>
-          <ul id="site-list" class="site-list"></ul>
+        <ul id="site-list" class="site-list" hidden></ul>
+        <div class="site-body">
+          <p id="site-text" class="desc" role="status" aria-live="polite">Checking…</p>
+          <p id="site-hint" class="desc" hidden>
+            Your browser will ask to let this extension read this site, and the image
+            servers its comic pages come from.
+          </p>
+          <div class="actions">
+            <button id="site-toggle" class="button" type="button" hidden></button>
+            <button id="site-update" class="button button-quiet" type="button" hidden>Update image servers</button>
+          </div>
+          <p id="site-error" class="error" aria-live="polite"></p>
+        </div>
+
+        <div class="page-block">
+          <div id="chapter-block" class="chapter" hidden>
+            <div class="chapter-head">
+              <span class="chapter-title">Chapter</span>
+              <span id="chapter-count" class="chapter-count" aria-hidden="true"></span>
+              <button id="chapter-forget" class="link danger" type="button" hidden>
+                <svg class="icon" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"></path><path d="M6 7l1 13h10l1-13"></path><path d="M9 7V4h6v3"></path></svg>
+                Forget this chapter
+              </button>
+            </div>
+            <div id="chapter-progress" class="progress" role="progressbar" aria-label="Chapter progress" aria-valuemin="0">
+              <span id="progress-done" class="progress-done"></span>
+              <span id="progress-busy" class="progress-busy"></span>
+            </div>
+            <p id="chapter-text" class="desc" role="status" aria-live="polite"></p>
+          </div>
+          <div class="page-line">
+            <p id="page-status-text" class="page-status" role="status" aria-live="polite" data-tone="idle">Checking…</p>
+            <p id="page-legend" class="legend" aria-hidden="true" hidden></p>
+            <button id="chapter-retry" class="link" type="button" hidden>Retry failed</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Settings">
+        <div class="row row-select">
+          <div class="copy">
+            <label class="title" for="display-mode">Preferred display</label>
+            <p id="display-note" class="desc">Saved for a later release</p>
+          </div>
+          <div class="select">
+            <select id="display-mode" aria-describedby="display-note"></select>
+            <svg class="icon chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="copy">
+            <label class="title" for="smart-typesetting">Fit text to the page</label>
+            <p id="smart-typesetting-note" class="desc">Re-flows text instead of squeezing it into the original box</p>
+          </div>
+          <span class="switch">
+            <input id="smart-typesetting" type="checkbox" role="switch" aria-describedby="smart-typesetting-note">
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </div>
+
+        <div class="row">
+          <div class="copy">
+            <label class="title" for="clean-bubbles">Clean bubbles</label>
+            <p id="clean-bubbles-note" class="desc">Paints over text in plain bubbles; needs Fit text</p>
+          </div>
+          <span class="switch">
+            <input id="clean-bubbles" type="checkbox" role="switch" aria-describedby="clean-bubbles-note">
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </div>
+
+        <div class="row">
+          <div class="copy">
+            <label class="title" for="show-overlays">Show translations on image</label>
+            <p id="show-overlays-note" class="desc">Draws translated text over the comic</p>
+          </div>
+          <span class="switch">
+            <input id="show-overlays" type="checkbox" role="switch" aria-describedby="show-overlays-note">
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </div>
+
+        <div class="row">
+          <div class="copy">
+            <label class="title" for="fast-mode">Fast mode</label>
+            <p id="fast-mode-description" class="desc">Several times quicker; may miss minor characters</p>
+            <p id="fast-mode-note" class="note" aria-live="polite"></p>
+          </div>
+          <span class="switch">
+            <input id="fast-mode" type="checkbox" role="switch" aria-describedby="fast-mode-description fast-mode-note">
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </div>
+
+        <div class="row row-select">
+          <div class="copy">
+            <label class="title" for="translate-ahead">Translate ahead</label>
+            <p id="translate-ahead-note" class="desc">Pre-translates upcoming pages</p>
+          </div>
+          <div class="select">
+            <select id="translate-ahead" aria-describedby="translate-ahead-note">
+              <option value="0">Off</option>
+              <option value="1">1 page</option>
+              <option value="2">2 pages</option>
+              <option value="4">4 pages</option>
+            </select>
+            <svg class="icon chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+          </div>
+        </div>
+
+        <div class="row row-top">
+          <div class="copy">
+            <label class="title" for="remember-chapters">Remember chapters</label>
+            <p id="remember-chapters-note" class="desc">Caches chapter progress on this device</p>
+            <button id="clear-chapters" class="link danger link-flush" type="button">Clear all chapter data</button>
+          </div>
+          <span class="switch">
+            <input id="remember-chapters" type="checkbox" role="switch" aria-describedby="remember-chapters-note">
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </div>
+
+        <details class="disclosure glossary">
+          <summary>
+            <span class="copy">
+              <span class="title">Names and terms</span>
+              <span class="desc">Keeps character names consistent</span>
+            </span>
+            <svg class="icon chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+          </summary>
+          <div class="disclosure-body">
+            <label for="glossary" class="desc">One per line, as written in the comic, then =, then the English. Applies to images translated from now on.</label>
+            <textarea id="glossary" rows="4" spellcheck="false" aria-describedby="glossary-error" placeholder="name = English"></textarea>
+            <button id="glossary-save" class="button button-start" type="button">Save names</button>
+            <p id="glossary-error" class="error" aria-live="polite"></p>
+          </div>
         </details>
       </section>
 
-      <section class="page-card" aria-labelledby="page-status-heading">
-        <h2 id="page-status-heading">This page</h2>
-        <p id="page-status-text" class="page-status-text" role="status" aria-live="polite" data-tone="idle">
-          Checking…
-        </p>
-        <div id="chapter-block" hidden>
-          <p id="chapter-text" class="page-status-text" role="status" aria-live="polite"></p>
-          <div class="site-actions">
-            <button id="chapter-retry" class="text-button" type="button" hidden>
-              Retry failed
-            </button>
-            <button id="chapter-forget" class="text-button" type="button" hidden>
-              Forget this chapter
-            </button>
+      <details class="card disclosure developer">
+        <summary>
+          <span class="developer-title">Developer options</span>
+          <svg class="icon chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+        </summary>
+        <div class="disclosure-body">
+          <form id="backend-form" class="backend" novalidate>
+            <label for="backend-url" class="field-label">Backend URL</label>
+            <div class="input-row">
+              <input
+                id="backend-url"
+                name="backendUrl"
+                type="text"
+                inputmode="url"
+                autocomplete="url"
+                spellcheck="false"
+                aria-describedby="backend-help backend-error"
+              >
+              <button class="button" type="submit">Save</button>
+            </div>
+            <p id="backend-help" class="help">Localhost works now. Other hosts need browser permission support.</p>
+            <p id="backend-error" class="error" aria-live="polite"></p>
+          </form>
+          <div class="row row-flush">
+            <div class="copy">
+              <label class="title" for="debug-mode">Developer mode</label>
+              <p id="debug-mode-note" class="desc">Outlines comic images and adds a debug card under each. Changes the page layout.</p>
+            </div>
+            <span class="switch">
+              <input id="debug-mode" type="checkbox" role="switch" aria-describedby="debug-mode-note">
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
           </div>
-        </div>
-      </section>
-
-      <section class="settings-section" aria-label="Translation settings">
-        <div class="setting-row toggle-row">
-          <div class="setting-copy">
-            <label for="enabled">Translator</label>
-            <p>Comic images translate as they near the viewport. Alt+Click one to translate it manually.</p>
-          </div>
-          <label class="switch" aria-label="Enable translator preference">
-            <input id="enabled" type="checkbox">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-        </div>
-
-        <div class="field-row">
-          <label for="source-language">Source language</label>
-          <select id="source-language" aria-describedby="language-note"></select>
-          <p id="language-note" class="field-hint" aria-live="polite"></p>
-        </div>
-
-        <div class="field-row target-row">
-          <span class="field-label">Translation</span>
-          <div class="fixed-value">
-            <span>English</span>
-            <span class="fixed-tag">Only target available</span>
-          </div>
-        </div>
-
-        <div class="field-row">
-          <label for="display-mode">Preferred display</label>
-          <select id="display-mode"></select>
-          <p class="field-hint">Saved preference for a later phase.</p>
-        </div>
-
-        <div class="setting-row toggle-row">
-          <div class="setting-copy">
-            <label for="smart-typesetting">Fit text to the page</label>
-            <p>Grows and re-flows the English so it is readable instead of squeezing it into the original text box. Turn off to keep it strictly in that box.</p>
-          </div>
-          <label class="switch" aria-label="Fit text to the page">
-            <input id="smart-typesetting" type="checkbox">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-        </div>
-
-        <div class="setting-row toggle-row">
-          <div class="setting-copy">
-            <label for="fast-mode">Fast mode</label>
-            <p>Several times quicker, but it can miss or change some characters. Applies to images translated from now on.</p>
-            <p id="fast-mode-note" class="field-hint" aria-live="polite"></p>
-          </div>
-          <label class="switch" aria-label="Fast mode">
-            <input id="fast-mode" type="checkbox" aria-describedby="fast-mode-note">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-        </div>
-
-        <div class="field-row">
-          <label for="translate-ahead">Translate ahead</label>
-          <select id="translate-ahead" aria-describedby="translate-ahead-note">
-            <option value="0">Off</option>
-            <option value="1">1 page</option>
-            <option value="2">2 pages</option>
-            <option value="4">4 pages</option>
-          </select>
-          <p id="translate-ahead-note" class="field-hint">Translates the pages after the one you are reading, so they are ready sooner.</p>
-        </div>
-
-        <div class="setting-row toggle-row">
-          <div class="setting-copy">
-            <label for="remember-chapters">Remember chapters</label>
-            <p>Keeps each chapter's progress on this device, so translations come back quickly after a reload.</p>
-            <button id="clear-chapters" class="text-button" type="button">Clear all chapter data</button>
-          </div>
-          <label class="switch" aria-label="Remember chapters">
-            <input id="remember-chapters" type="checkbox">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-        </div>
-
-        <div class="setting-row toggle-row">
-          <div class="setting-copy">
-            <label for="show-overlays">Show translations on image</label>
-            <p>Draw translated text over the comic as you read.</p>
-          </div>
-          <label class="switch" aria-label="Show translations on image">
-            <input id="show-overlays" type="checkbox">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-        </div>
-      </section>
-
-      <details class="developer-section">
-        <summary>Developer options</summary>
-        <div class="setting-row toggle-row">
-          <div class="setting-copy">
-            <label for="debug-mode">Developer mode</label>
-            <p>Outline detected comic images and show a debug card under each one. This changes the page layout.</p>
-          </div>
-          <label class="switch" aria-label="Developer mode">
-            <input id="debug-mode" type="checkbox">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
         </div>
       </details>
 
-      <form id="backend-form" class="backend-section" novalidate>
-        <label for="backend-url">Backend URL</label>
-        <div class="backend-input-row">
-          <input
-            id="backend-url"
-            name="backendUrl"
-            type="text"
-            inputmode="url"
-            autocomplete="url"
-            spellcheck="false"
-            aria-describedby="backend-help backend-error"
-          >
-          <button class="save-button" type="submit">Save</button>
-        </div>
-        <p id="backend-help" class="field-hint">
-          Localhost works now. Other hosts need browser permission support
-          before they can be checked.
-        </p>
-        <p id="backend-error" class="field-error" aria-live="polite"></p>
-      </form>
-
       <footer class="footer">
-        <span class="footer-lock" aria-hidden="true">●</span>
+        <span class="footer-dot" aria-hidden="true"></span>
         <span>Preferences stay on this device.</span>
         <span id="save-feedback" class="save-feedback" aria-live="polite"></span>
       </footer>

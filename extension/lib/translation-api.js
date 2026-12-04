@@ -14,6 +14,12 @@
     "zh-Hant",
   ]);
 
+  // The reader's names and terms (Phase 4.6). The backend checks the contents.
+  function isGlossaryList(value) {
+    return Array.isArray(value) && value.length <= 100 &&
+      value.every((e) => typeof e?.source === "string" && typeof e?.target === "string");
+  }
+
   class TranslationError extends Error {
     // `details.status` / `details.code` carry the backend's HTTP status and API
     // error code so the UI can categorize a failure without parsing `message`.
@@ -191,6 +197,12 @@
       region.bubble = usable
         ? { x1: bubble.x1, y1: bubble.y1, x2: bubble.x2, y2: bubble.y2 }
         : null;
+      // Phase 4.7: the flat colour that may be painted over the source text. Only with a
+      // usable bubble, and only as a plain hex colour, because it goes into a style.
+      region.bubble_fill =
+        usable && typeof region.bubble_fill === "string" && /^#[0-9a-f]{6}$/i.test(region.bubble_fill)
+          ? region.bubble_fill
+          : null;
     }
 
     return payload;
@@ -201,6 +213,7 @@
     sourceLanguage = "auto",
     targetLanguage = "en",
     ocrProfile,
+    glossary,
     backendUrl = DEFAULT_BACKEND_URL,
     timeoutMs = TRANSLATION_TIMEOUT_MS,
     signal,
@@ -230,6 +243,12 @@
         "The saved OCR speed setting is not supported.",
       );
     }
+    if (glossary !== undefined && !isGlossaryList(glossary)) {
+      throw new TranslationError(
+        "configuration",
+        "The saved name list is not usable.",
+      );
+    }
     if (signal?.aborted) {
       throw new TranslationError("cancelled", "Translation was cancelled.");
     }
@@ -240,6 +259,9 @@
     formData.append("target_language", targetLanguage);
     if (ocrProfile !== undefined) {
       formData.append("ocr_profile", ocrProfile);
+    }
+    if (glossary?.length) {
+      formData.append("glossary", JSON.stringify(glossary));
     }
 
     const controller = new AbortController();
@@ -361,6 +383,7 @@
     sourceLanguage = "auto",
     targetLanguage = "en",
     ocrProfile,
+    glossary,
     backendUrl = DEFAULT_BACKEND_URL,
     timeoutMs = TRANSLATION_TIMEOUT_MS,
     signal,
@@ -390,6 +413,12 @@
         "The saved OCR speed setting is not supported.",
       );
     }
+    if (glossary !== undefined && !isGlossaryList(glossary)) {
+      throw new TranslationError(
+        "configuration",
+        "The saved name list is not usable.",
+      );
+    }
     if (signal?.aborted) {
       throw new TranslationError("cancelled", "Translation was cancelled.");
     }
@@ -413,6 +442,9 @@
       imageType: imageBlob.type,
       imageBase64,
     };
+    if (glossary?.length) {
+      message.glossary = glossary;
+    }
 
     return new Promise((resolve, reject) => {
       let settled = false;

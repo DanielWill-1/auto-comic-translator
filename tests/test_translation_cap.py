@@ -191,6 +191,24 @@ def test_repetition_needs_to_dominate_the_output():
     assert looks_degenerate("あ", out) is False
 
 
+def test_four_beams_are_used_and_the_setting_changes_it():
+    model = FakeModel()
+    run(provider_with(model), ["a"])
+    assert model.calls[-1]["num_beams"] == 4
+    run(provider_with(model, num_beams=6), ["a"])
+    assert model.calls[-1]["num_beams"] == 6
+
+
+def test_the_beam_setting_is_part_of_the_cache_fingerprint():
+    from dataclasses import asdict
+
+    from backend.config import CACHE_PIPELINE_VERSION
+
+    assert asdict(TranslationConfig())["num_beams"] == 4
+    assert asdict(TranslationConfig(num_beams=6)) != asdict(TranslationConfig())
+    assert CACHE_PIPELINE_VERSION >= 8
+
+
 def test_old_cached_results_are_not_reused():
     """The cache fingerprint hashes a default TranslationConfig, so a change to the cap or
     to batching is protected by the pipeline version, which must have been bumped."""

@@ -125,6 +125,7 @@ async function handleTranslation(message, sender) {
       sourceLanguage: message.sourceLanguage,
       targetLanguage: message.targetLanguage,
       ocrProfile: message.ocrProfile,
+      glossary: message.glossary,
       backendUrl: message.backendUrl,
       signal: controller.signal,
     });

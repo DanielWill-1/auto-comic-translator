@@ -11,6 +11,6 @@ export const SOURCE_LANGUAGES = Object.freeze([
 ]);
 
 export const DISPLAY_MODES = Object.freeze([
-  { value: "overlay", label: "Overlay" },
+  { value: "overlay", label: "On the image" },
   { value: "feed", label: "Translation feed" },
 ]);

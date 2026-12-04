@@ -6,7 +6,7 @@ which is in git history at commit `4983f45`.
 How to use this file: work top to bottom, one milestone at a time. Update the STATUS block
 when a milestone changes state. Read `SESSION_HANDOFF.md` first if you are new to the project.
 
-## STATUS (updated 2026-12-03)
+## STATUS (updated 2026-12-04)
 
 ```text
 DONE (committed in 4983f45)
@@ -19,18 +19,28 @@ DONE (committed in 4983f45)
 TO DO (this brief)
   Phase 4.4     chapter / session state                     [~] built (checks 45-53 at the gate)
   Phase 4.5     performance for a whole chapter             [~] built (checks 54-56 at the gate)
-  Phase 4.6     translation model comparison + context      [~] comparison mostly run; next: SESSION_HANDOFF.md section 0
-  Phase 4.7     clean bubble rendering (hide source text)   [ ]
+  Phase 4.6     translation model comparison + context      [~] built: MarianMT kept, 4 beams, glossary; 5.4 not built (checks 57-60)
+  Phase 4.7     clean bubble rendering (hide source text)   [~] built (checks 61-66 at the gate)
+  UI redesign   popup, icons, in-page styles (owner design) [~] built (checks 67-75 at the gate)
+  Repo prep     README rewritten, archive/, OCR setup script  [x] 2026-12-04
   GATE 4 -> 5   owner verifies everything 4.1-4.7           [ ] owner
   Phase 5       release v1.0.0 on GitHub (deliberately small) [ ]
 
 DECISIONS D1-D5 answered by the owner 2026-12-03 (see section 9).
 ```
 
-Last automated results (after 4.5, 2026-12-03): backend 365 passed / 15 skipped, extension 429
-passed, real-model integration 15 passed. Sample evaluation (26 pages, 132 regions, 4
-fallbacks): identical output before and after 4.5. For 4.6: beam width (6/4/2/1) was measured
-in docs/PERFORMANCE.md and belongs in the model comparison.
+Last automated results (after 4.7, 2026-12-04): backend 412 passed / 15 skipped, extension 453
+passed, real-model integration 15 passed. Sample evaluation (26 pages, 132 regions, 2
+fallbacks): same text as after 4.6. The 4.6 model comparison is closed and its tool removed
+(docs/TRANSLATION_MODELS.md). **Next: the owner's gate (section 7).**
+
+**Repository prep (2026-12-04).** Legacy and unused files moved to `archive/` (left out of
+release downloads). README rewritten with install and run steps. Already in place for
+section 8: `scripts/download_ocr_models.py` (5.2 step 3 can call it; PaddleX stores the
+models in `~/.paddlex/official_models`, movable with `PADDLE_PDX_CACHE_HOME`), and both
+download scripts work with redirected output. 5.3 still has to shorten the README into
+`INSTALL.md` and friends. Results after the prep: backend 420 passed / 15 skipped,
+extension 484, real-model integration 15.
 
 ---
 
