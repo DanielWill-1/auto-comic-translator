@@ -4,3 +4,8 @@
 # Windows runs these; keep CRLF even in downloaded archives.
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+
+# Linux reads these inside containers; keep LF.
+Dockerfile text eol=lf
+compose.yaml text eol=lf
+.dockerignore text eol=lf

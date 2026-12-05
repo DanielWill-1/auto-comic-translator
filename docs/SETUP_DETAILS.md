@@ -62,6 +62,39 @@ Do this only if nothing else on your computer uses it.
 OCR models that were already complete in PaddleX's own cache (`%USERPROFILE%\.paddlex`) are
 used from there instead of being downloaded again.
 
+## Docker
+
+[Option C](../README.md#option-c-docker) uses two files you can read first:
+[`Dockerfile`](../Dockerfile) (how the image is built) and
+[`compose.yaml`](../compose.yaml) (how it runs).
+
+| Service | What it does | Started by |
+|---|---|---|
+| `server` | The server, published on `127.0.0.1:8000` only; downloads no models | `docker compose up -d` |
+| `setup` | Downloads the models that are missing, then runs the self-test | `docker compose run --rm setup` |
+| `testpage` | Serves `tests/manual/` on `127.0.0.1:8080` | `docker compose --profile testpage up -d` |
+
+| What | Where |
+|---|---|
+| Program and Python packages | the image `auto-comic-translator:local`, about 2.7 GB |
+| Translation and OCR models | the volume `auto-comic-translator_models` |
+| Translation cache and server log | the volume `auto-comic-translator_data` |
+
+Models downloaded for Option A or B are not shared with Docker; setup downloads its own.
+
+With the server running:
+
+```powershell
+docker compose logs --tail 50 server                      # recent messages
+docker compose exec server python -m backend.cache stats
+docker compose exec server python -m backend.cache clear
+```
+
+To set one of the options below, add it under `environment:` of the `server` service in
+`compose.yaml` and run `docker compose up -d` again. Leave `ACT_HOST` and `ACT_PORT` as they
+are: inside the container the server must listen on `0.0.0.0`, and what your computer exposes
+is set by `ports:`. Never remove the `127.0.0.1:` there.
+
 ## Server options
 
 Set as environment variables before starting.

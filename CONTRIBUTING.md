@@ -25,6 +25,18 @@ Manual browser checks are listed in [`tests/manual/README.md`](tests/manual/READ
 Serve the test page with `.\.venv\Scripts\python.exe -m http.server 8080 --bind 127.0.0.1`
 and open <http://127.0.0.1:8080/tests/manual/>.
 
+### In Docker
+
+`pytest` includes checks of the Docker files that need no Docker. To run the server tests
+inside the image (in PowerShell; Git Bash rewrites the paths):
+
+```powershell
+docker compose build
+docker run --rm -v "${PWD}:/work:ro" -w /work auto-comic-translator:local sh -c "pip install --user -q -r requirements-dev.txt && python -m pytest -p no:cacheprovider"
+```
+
+The image holds a copy of `backend/`, so rebuild after changing it.
+
 ## Tools
 
 ```powershell
@@ -52,6 +64,7 @@ comic page ──► extension (finds images, draws results)
 | `backend/devtools/` | Sample evaluation, benchmark, release zip |
 | `extension/` | The Chromium Manifest V3 extension |
 | `scripts/` | PowerShell behind `setup.bat`, `start-backend.bat` and `uninstall.bat` |
+| `Dockerfile`, `compose.yaml`, `.dockerignore` | The optional Docker way to run the server |
 | `tests/backend/` | Python tests; `integration/` uses real models |
 | `tests/extension/` | Extension tests, on Node |
 | `tests/manual/` | The local test page and the browser checklist |
@@ -74,7 +87,8 @@ comic page ──► extension (finds images, draws results)
 ## Making a release
 
 1. Set the version in `extension/manifest.json` and `APP_VERSION` in `backend/config.py`.
-2. Run all three test suites, and try `setup.bat` from a freshly extracted copy.
+2. Run all three test suites, and try `setup.bat` and the README's Docker steps from a freshly
+   extracted copy.
 3. `.\.venv\Scripts\python.exe -m backend.devtools.build_release` writes the extension zip to `dist\`.
 4. Tag the commit `v<version>`, push the tag, and create a GitHub Release from it with the
    zip attached and the notes from [`CHANGELOG.md`](CHANGELOG.md).

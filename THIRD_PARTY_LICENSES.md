@@ -45,6 +45,20 @@ under `.venv\Lib\site-packages`.
 | [`uv`](https://github.com/astral-sh/uv) | MIT or Apache-2.0 |
 | Python | Python Software Foundation License |
 
+## Only with Docker (Option C)
+
+The image is built on your computer from these; the project publishes no image. System
+library licences were read from the built image on 2026-12-06.
+
+| Part | Licence |
+|---|---|
+| Base image [`python:3.13-slim-bookworm`](https://hub.docker.com/_/python): Debian 12 and Python | Python Software Foundation License; Debian's packages each under their own, in `/usr/share/doc` in the image |
+| `libgl1` (libglvnd) | MIT-style |
+| `libglib2.0-0` (GLib) | LGPL-2.1 or later |
+| `libgomp1` (GCC OpenMP) | GPL-3.0 or later with the GCC Runtime Library Exception |
+| PyTorch, the CPU build from `download.pytorch.org` | as `torch` above |
+| [Docker Desktop](https://docs.docker.com/subscription/desktop-license/), installed by you | Docker's own terms; free for some uses only |
+
 ## Included in this repository
 
 - Fonts in the extension popup, Inter and JetBrains Mono: SIL Open Font License 1.1

@@ -1,0 +1,49 @@
+# Docker, the optional third way to run the server (README, "Option C").
+#
+#   docker compose run --rm setup    once: build, download the models, self-test
+#   docker compose up -d             start the server
+#   docker compose down              stop it
+
+name: auto-comic-translator
+
+x-app: &app
+  image: auto-comic-translator:local
+  build: .
+  # Built here from this folder; never fetched from a registry under that name.
+  pull_policy: never
+
+services:
+  server:
+    <<: *app
+    # This computer only. The server has no authentication: never publish it wider.
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: [models:/app/models, data:/app/data]
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      retries: 30
+
+  # The only service that downloads anything.
+  setup:
+    <<: *app
+    profiles: ["setup"]
+    volumes: [models:/app/models, data:/app/data]
+    command: >
+      sh -c "python -m backend.install.download_models
+      && python -m backend.install.download_ocr_models --fast
+      && python -m backend.install.self_test"
+
+  # The local test page, http://127.0.0.1:8080/tests/manual/
+  testpage:
+    <<: *app
+    profiles: ["testpage"]
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./tests/manual:/srv/tests/manual:ro"]
+    command: python -m http.server 8080 --bind 0.0.0.0 --directory /srv
+
+volumes:
+  models:
+  data:

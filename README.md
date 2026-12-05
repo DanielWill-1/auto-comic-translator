@@ -52,8 +52,8 @@ git clone https://github.com/DanielWill-1/auto-comic-translator.git
 
 ### 2. Set up and start the server
 
-There are two ways to do the same thing. **The `.bat` files are optional**: if you would
-rather not run scripts from the internet, type the commands yourself.
+Choose **one** of three ways; they do the same job. **The `.bat` files are optional**: if you
+would rather not run scripts from the internet, type the commands yourself, or use Docker.
 
 #### Option A: type the commands yourself
 
@@ -91,6 +91,58 @@ Double-click **`setup.bat`** once, then **`start-backend.bat`** whenever you wan
 translate. [What they do](#what-the-bat-files-do) is described below. Windows may warn you
 first because the files are not signed.
 
+#### Option C: Docker
+
+> **New for version 1.1 and not finished.** The image builds, the server starts in a container
+> and the server tests pass there, but **a full setup with the models, and translating, have
+> not been run in Docker yet**. It is not in the 1.0.0 download. Use A or B if you want a way
+> that has been checked.
+
+This runs the server in a container, without installing Python or running scripts on Windows.
+It needs [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)
+with Linux containers, normally through WSL 2; turning WSL 2 on for the first time needs
+administrator rights. Docker Desktop has its
+[own terms](https://docs.docker.com/subscription/desktop-license/): free for personal use,
+education, non-commercial open source and small businesses, paid for larger organisations.
+
+Setup downloads a Linux image with Python, the packages and the models, and builds an image of
+about 2.7 GB on your computer. Allow about 10 GB of free disk.
+
+Start Docker Desktop, then set up once, inside the project folder:
+
+```powershell
+cd C:\path\to\auto-comic-translator
+docker compose run --rm setup      # build, download the models, self-test
+```
+
+Start and stop the server:
+
+```powershell
+docker compose up -d               # start
+docker compose down                # stop
+```
+
+It listens on `127.0.0.1:8000` only, and does not start again by itself after a restart.
+<http://127.0.0.1:8000/ready> shows whether the models were found. Do not run it at the same
+time as the server from Option A or B: both use that address.
+
+After downloading a newer version of the project, rebuild before starting:
+
+```powershell
+docker compose run --rm --build setup
+docker compose up -d
+```
+
+To uninstall, run this in the project folder, then remove the extension and delete the folder:
+
+```powershell
+docker compose --profile setup --profile testpage down --volumes --rmi all
+```
+
+That removes the containers, the image, the models and the translation cache. Docker keeps its
+build cache; `docker builder prune` clears it, including that of your other Docker projects.
+[`docs/SETUP_DETAILS.md`](docs/SETUP_DETAILS.md#docker) has more.
+
 ### 3. Add the extension and translate
 
 1. In `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose
@@ -108,6 +160,9 @@ folder:
 ```powershell
 .\.venv\Scripts\python.exe -m http.server 8080 --bind 127.0.0.1
 ```
+
+With Docker, use `docker compose --profile testpage up -d` instead, and
+`docker compose --profile testpage down` to stop both it and the server.
 
 Open <http://127.0.0.1:8080/tests/manual/>. Use **Try your own pages** to pick pictures from
 your computer (they are not sent to the internet), or scroll down to the sample pages from
@@ -215,12 +270,6 @@ popup, sample pages to judge quality on, and tests. **Auto detect** will need ex
 because most of these share an alphabet and cannot be told apart by their characters alone.
 
 Translating *into* languages other than English could follow later.
-
-## Future scope: Docker
-
-Planned for version 1.1: Docker as a **third, optional** way to run the server, next to the
-typed commands and the `.bat` files. **It is not available yet.** The plan is in the
-[roadmap](docs/development/ROADMAP.md#phase-6--11-docker-as-an-extra-option--).
 
 ## Documentation
 

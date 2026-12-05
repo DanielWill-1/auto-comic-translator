@@ -29,6 +29,44 @@ Checkpoint: 2026-12-02
   release) are **planned only** — see [`ROADMAP.md`](ROADMAP.md). Do not begin
   either until the Phase 3 → Phase 4 gate in that document is met.
 
+## Phase 6 — Docker, the part that needs no models (2026-12-06)
+
+Added `Dockerfile`, `compose.yaml`, `.dockerignore`, LF rules in `.gitattributes`,
+`tests/backend/test_docker.py` and the documents. The only backend change is the wording of
+the failed self-test message. Docker 29.5.3, Compose 5.1.4, Docker Desktop on Windows 11; its
+Linux VM had 5.8 GiB, and Windows under 1 GB free, so **no model was downloaded or loaded**.
+
+| Check | Result |
+|---|---|
+| Image from a copy holding only the project's files | built, 4.5 minutes; 2.73 GB (packages 2.39 GB, system libraries 218 MB) |
+| Packages | 101; no `nvidia-*`; `torch 2.15.0+cpu`; `pip check` clean |
+| `torch`, `paddle`, `cv2`, `paddleocr` import, Torch first | yes (Paddle warns that `ccache` is absent) |
+| User | `act`, uid 1000, can write `models/` and `data/` |
+| Server tests in the container, project folder mounted read-only | 473 passed, 15 skipped; the same on Windows. Extension tests on Windows: 490 passed |
+| `up -d` with empty volumes | healthy; `/ready` 503, not ready; about 270 MiB |
+| Publication | `127.0.0.1:8000` only; this computer's LAN address refused |
+| `down`, `up` | volumes and log kept |
+| Test page service | page, script, stylesheet and a comic picture served on `127.0.0.1:8080` |
+| Uninstall command | no container, volume, image or network left; the build cache stays |
+| Port 8000 already taken | `up` fails with "ports are not available" |
+
+Changed from the draft in `prompt.md`:
+
+- `pull_policy: never`. Without it a first run tried to pull `auto-comic-translator:local`
+  from Docker Hub and printed "pull access denied" before building. With it, `run` and `up`
+  build a missing image without asking a registry (seen with Compose 5.1.4 only).
+- An existing image is not rebuilt by `up`, so updating needs
+  `docker compose run --rm --build setup` and then `up -d`, which replaces the container.
+- Plain `docker compose down` leaves a running test page; `--profile testpage down` stops it.
+- `docker compose --profile setup --profile testpage build` builds once per service, from
+  cache after the first, under one image name. Left as it is.
+- Docker's documentation now describes a per-user Docker Desktop install without
+  administrator rights (turning WSL 2 on still needs them), unlike the brief.
+
+Not run: `setup` with downloads, the self-test, `/ready` with models, real-model tests,
+comparison with Windows output, speed and memory, oneDNN on Linux, a read-only `models`
+mount, translating on an internal network, the browser, a fresh copy following only Option C.
+
 ## Phase 4.6 (2026-12-04)
 
 - Translation models compared on a reference set (drafted by Claude, unreviewed); MarianMT

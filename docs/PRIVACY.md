@@ -26,6 +26,9 @@ Reading and translating happen on your computer. The project receives nothing fr
 
 `uninstall.bat` removes the cache and the log.
 
+With Docker, the cache and the log are in the volume `auto-comic-translator_data`; the
+[uninstall command](../README.md#option-c-docker) removes it.
+
 ## During setup
 
 Setup downloads software and models, so these services see your IP address and what you
@@ -33,8 +36,15 @@ download: Astral (`uv`) and GitHub (`uv` and Python), the Python Package Index (
 Hugging Face (translation models) and PaddleOCR's model hosts (OCR models). Their own
 privacy policies apply. Nothing about you or your comics is sent.
 
+Setup with Docker contacts Docker Hub (the base image), Debian's package servers (system
+libraries), the Python Package Index and PyTorch's package index (packages), Hugging Face and
+PaddleOCR's model hosts. Docker Desktop is a separate product with its own privacy policy and
+usage settings. The check above for outside connections while translating has not yet been
+repeated in Docker.
+
 ## Security
 
 The server has no password. It listens on `127.0.0.1`, so other computers cannot reach it,
 but programs on your own computer can. Browsers let only extensions read its answers. Do not
-change it to listen on your network.
+change it to listen on your network. In Docker the server listens on all addresses *inside its
+container*, and `compose.yaml` publishes it on your computer's `127.0.0.1` only; keep it so.

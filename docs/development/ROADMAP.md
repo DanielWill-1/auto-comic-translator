@@ -888,7 +888,12 @@ extension, opens a comic page and gets translations, with clear errors when some
 missing, and can uninstall it cleanly, without reading code or typing commands beyond what
 `INSTALL.md` shows.
 
-## Phase 6 — 1.1: Docker as an extra option [ ]
+## Phase 6 — 1.1: Docker as an extra option [~]
+
+**Progress 2026-12-06:** 6.1 passed. 6.2 to 6.4 are partly done: everything that needs no
+models. The setup run, real-model tests, output comparison, speed and memory, translating
+without a network, the browser check and the fresh copy were **deferred** for lack of free
+memory. Details: the engineering log, "Phase 6".
 
 **Planned 2026-12-05 on the owner's request; nothing is built.** A user chooses one of three
 equal ways to run the server: the `.bat` files, the typed commands, or Docker. The first two

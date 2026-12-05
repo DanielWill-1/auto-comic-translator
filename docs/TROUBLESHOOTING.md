@@ -24,6 +24,20 @@ If you set up by hand, "run `setup.bat` again" below means running the setup com
 | <http://127.0.0.1:8000/ready> shows `"translation_ready": false` | Run `setup.bat` again |
 | A language is marked "(not installed)" in the popup | Run `setup.bat` again |
 
+## Docker
+
+| Problem | What to do |
+|---|---|
+| `docker` is not recognised | Install Docker Desktop, then open a new PowerShell window |
+| `docker` says it cannot connect to the Docker engine or daemon | Start Docker Desktop and wait until it says it is running |
+| "ports are not available" for `127.0.0.1:8000` | Another program uses the port, usually the server from `start-backend.bat` or `backend.serve`: close it |
+| Setup or the server stops suddenly, exit code 137 | Usually too little memory: close other programs and containers. With WSL 2 the limit is `memory=` in `%UserProfile%\.wslconfig` |
+| Setup stopped half-way | Run `docker compose run --rm setup` again |
+| `/ready` shows `"translation_ready": false`, or a language is "(not installed)" | Run `docker compose run --rm setup` |
+| An update changed nothing | Rebuild: `docker compose run --rm --build setup`, then `docker compose up -d` |
+| The test page still runs after `docker compose down` | Use `docker compose --profile testpage down` |
+| Anything else | `docker compose logs --tail 50 server` |
+
 ## In the browser
 
 | Problem | What to do |

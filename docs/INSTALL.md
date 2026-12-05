@@ -14,6 +14,10 @@ folder.
 
 ## 2. Set up (once)
 
+To use Docker instead of steps 2 and 3, follow
+[Option C in the README](../README.md#option-c-docker), then continue at step 4. It is new and
+not yet fully checked.
+
 The `.bat` files in steps 2 and 3 are **optional**. To type the commands yourself instead, follow
 [Option A in the README](../README.md#option-a-type-the-commands-yourself), then continue at
 step 4. [What the scripts do](../README.md#what-the-bat-files-do) is listed there too.
@@ -69,6 +73,8 @@ With the server running, open PowerShell in your folder and run:
 .\.venv\Scripts\python.exe -m http.server 8080 --bind 127.0.0.1
 ```
 
+(With Docker: `docker compose --profile testpage up -d`.)
+
 Then open <http://127.0.0.1:8080/tests/manual/>. This one page is always enabled. It has openly
 licensed sample pages, and **Try your own pages** for pictures from your computer.
 
@@ -78,9 +84,16 @@ Close the server window. Download and extract the new version **over the same fo
 (your models are kept), run `setup.bat` again (or the setup commands), then press **Reload** on the extension at
 `chrome://extensions` and refresh your comic tabs.
 
+With Docker, run `docker compose --profile testpage down` first, and rebuild with
+`docker compose run --rm --build setup` instead of running `setup.bat`, then
+`docker compose up -d`.
+
 ## Uninstall
 
 Close the server window, double-click **`uninstall.bat`** (optional: it tidies the folder and
 the sign-in shortcut), remove the extension at `chrome://extensions`, and delete the folder.
+
+With Docker, first run
+`docker compose --profile setup --profile testpage down --volumes --rmi all` in the folder.
 
 Something wrong? See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md).

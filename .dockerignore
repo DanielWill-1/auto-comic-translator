@@ -1,0 +1,5 @@
+# An allow list, so that downloaded models, the cache and your own pages never enter the image.
+*
+!requirements.txt
+!backend
+**/__pycache__

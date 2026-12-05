@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 (not released)
+
+- Docker as an optional third way to run the server, beside the typed commands and the `.bat`
+  files (README, "Option C"). Not finished: a full setup and translating in Docker have not
+  been run yet.
+- A failed self-test no longer tells everyone to run `setup.bat`.
+
 ## 1.0.0 (2026-12-05)
 
 First release. Read Japanese, Korean and Chinese comics in English in a Chromium browser,

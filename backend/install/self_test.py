@@ -13,7 +13,7 @@ from pathlib import Path
 
 PICTURES = Path(__file__).resolve().parent / "selftest"
 LANGUAGES = (("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"))
-NEXT_STEP = "Run setup.bat again. If it still fails, see docs/TROUBLESHOOTING.md."
+NEXT_STEP = "Run setup again (setup.bat, or the commands in README.md). If it still fails, see docs/TROUBLESHOOTING.md."
 
 
 def build_pipeline():
