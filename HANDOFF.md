@@ -4,8 +4,8 @@ Last updated: 2026-12-06. Read this first when you come back.
 
 **Next task:** finish Docker as an extra way to run the server (version 1.1.0).
 
-**Not committed:** all of the Docker work is only in the working folder. The last commit is
-`164f480`, the plan.
+**Git:** the unfinished Docker work was committed to `main` on 2026-12-06 without pushing;
+`git status -sb` shows whether it has been pushed since.
 
 ## Docker: where it stands
 
@@ -41,8 +41,8 @@ that nothing listens on ports 8000 and 8080, then in order:
    figures to `docs/development/PERFORMANCE.md`.
 6. Translate on a network made with `docker network create --internal`.
 7. Browser check with the test page (`docker compose --profile testpage up -d`).
-8. Fresh copy from `git archive` (needs the work committed, or copy the files): follow only
-   README "Option C" to set up, translate and uninstall.
+8. Fresh copy from `git archive`: follow only README "Option C" to set up, translate and
+   uninstall.
 9. Remove the "not finished" notes in `README.md`, `docs/INSTALL.md`, `docs/PRIVACY.md` and
    `CHANGELOG.md`, only for what has then been checked.
 
@@ -141,7 +141,7 @@ installed, and the second one reused `uv`'s package cache.
 
 ## What to do next
 
-1. Finish Docker (above), and commit when ready.
+1. Finish Docker (above).
 2. Edit the `v1.0.0` release on GitHub and attach
    `dist\auto-comic-translator-extension-1.0.0.zip`.
 3. On a clean Windows account or another computer, follow only
