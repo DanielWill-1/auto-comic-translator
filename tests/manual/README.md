@@ -1,9 +1,9 @@
 # Chapter test fixture (Phase 3.4 / 3.5 / 3.6)
 
 A local, comic-like page used to check the lazy queue, the on-image overlay, and
-the translation feed in a real browser. Every image is referenced from this
-repository's `samples/` directory (or a small local asset) — nothing is downloaded
-and nothing is invented.
+the translation feed in a real browser. Its pictures are openly licensed pages from
+Pepper&Carrot by David Revoy ([credits](comics/CREDITS.md)); nothing is downloaded when the
+page runs. **Try your own pages** at the top shows pictures you pick from your computer.
 
 Serve the repository root and open the fixture:
 
@@ -29,20 +29,21 @@ Candidates (expected to be outlined and translated):
 
 | Section | Image | Natural size | Notes |
 | --- | --- | --- | --- |
-| Japanese 1 | `japanese/…122747.png` | 434 × 640 | portrait page |
-| Japanese 2 | `japanese/…122754.png` | 440 × 622 | portrait page |
-| Japanese 3 | `japanese/…122757.png` | 423 × 657 | portrait page (also the narrow case) |
-| Japanese 4 | `japanese/…122805.png` | 436 × 654 | portrait page (also the duplicate pair) |
-| Chinese 1 | `chinese/…015218.png` | 1123 × 358 | wide landscape strip |
-| Chinese 2 | `chinese/…015428.png` | 773 × 356 | landscape crop |
-| Chinese 3 | `chinese/…015443.png` | 829 × 472 | landscape panel |
-| Korean 1 | `korean/…015554.png` | 555 × 588 | near-square sound-effect panel, no text expected |
-| Korean 2 | `korean/…015601.png` | 451 × 335 | landscape panel |
-| Duplicate A/B | `japanese/…122805.png` ×2 | 436 × 654 | same source rendered twice, two entries |
-| Responsive | `japanese/…122810.png` | 450 × 656 | `width: 100%`, `max-width: 520px` |
-| Narrow | `japanese/…122757.png` | 423 × 657 | rendered 180 px wide to force wrapping |
+| Japanese 1 | `japanese/page-1.jpg` | 900 × 1245 | three wide panels |
+| Japanese 2 | `japanese/page-2.jpg` | 900 × 1245 | many speech bubbles |
+| Japanese 3 | `japanese/page-3.jpg` | 900 × 1245 | captions and a poster (also the narrow case) |
+| Japanese 4 | `japanese/page-4.jpg` | 900 × 1245 | panels of mixed width (also the duplicate pair) |
+| Chinese 1 | `chinese/panel-1.jpg` | 900 × 433 | one bubble on a dark panel |
+| Chinese 2 | `chinese/panel-2.jpg` | 900 × 350 | wide panel with bubbles |
+| Chinese 3 | `chinese/panel-3.jpg` | 900 × 390 | wide panel with bubbles |
+| Korean 1 | `korean/no-text.jpg` | 543 × 559 | artwork only, no text expected |
+| Korean 2 | `korean/panel-1.jpg` | 1103 × 329 | wide panel |
+| Duplicate A/B | `japanese/page-4.jpg` ×2 | 900 × 1245 | same source rendered twice, two entries |
+| Responsive | `japanese/page-5.jpg` | 900 × 1245 | `width: 100%`, `max-width: 520px` |
+| Narrow | `japanese/page-3.jpg` | 900 × 1245 | rendered 180 px wide to force wrapping |
 
-That is 13 candidate `<img>` elements on load, all real repository files.
+That is 13 candidate `<img>` elements on load, all files in `comics/`. Pictures you add under
+**Try your own pages** are candidates too, if they are large enough.
 
 Rejections (expected to stay unmarked):
 
@@ -51,17 +52,16 @@ Rejections (expected to stay unmarked):
 | SVG icon | `assets/tiny-icon.svg` | SVG source, no raster dimensions |
 | SVG avatar | `assets/avatar.svg` | SVG source |
 | SVG banner | `assets/banner.svg` | SVG source, and only 120 px tall |
-| Hidden image | `japanese/…122805.png` in `.hidden-card` | `display: none` |
+| Hidden image | `japanese/page-4.jpg` in `.hidden-card` | `display: none` |
 | Broken image | `assets/missing-comic-page.png` | intentionally missing file |
 | Tiny raster | `assets/tiny-panel.png` | 32 × 24, below both thresholds |
-| Japanese crops | `…122412.png`, `…122415.png`, `…122417.png` | real manga crops below the 300 px height |
-| Chinese crops | `…015435.png` (663 × 297), `…015438.png` (710 × 287) | below the 300 px height |
-| Korean crops | `…015537.png` (486 × 297), `…015541.png` (415 × 169) | below the 300 px height |
+| Japanese crops | `japanese/strip-1` to `strip-3` | comic crops below the 300 px height |
+| Chinese crops | `chinese/strip-1`, `strip-2` (263 px high) | below the 300 px height |
+| Korean crops | `korean/strip-1`, `strip-2` (263 px high) | below the 300 px height |
 | Lazy placeholder | `assets/placeholder.svg` | SVG placeholder until replaced |
 
-The below-threshold entries are real comic crops from `samples/`, kept so the
-detector's size rules are exercised by genuine material rather than only by
-icons.
+The below-threshold entries are real comic crops, so the detector's size rules are exercised
+by genuine material rather than only by icons.
 
 ## Controls
 
@@ -387,12 +387,11 @@ Reload the extension at `chrome://extensions` first.
 
 ## Known limits of this fixture
 
-- All Japanese samples are portrait pages of similar size; the wide/landscape
-  variety comes from the Chinese and Korean crops.
-- Only Korean and Japanese have enough full-size samples for a full section;
-  Chinese has three candidates in `samples/`.
-- The Korean near-square panel contains no real text, so it is the fixture's
-  zero-region case, not a translation case.
+- The full pages are all Japanese; Chinese and Korean are single panels and crops.
+- The Korean near-square panel contains no text, so it is the fixture's zero-region case, not
+  a translation case.
+- Pepper&Carrot is typeset with horizontal text; vertical Japanese is only covered by pages
+  of your own.
 - A full scroll translates 13 images and takes several minutes on CPU-only
   inference. Test section by section.
 - With **Auto** selected, the readers that share one model set now run once, and

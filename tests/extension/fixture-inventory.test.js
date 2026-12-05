@@ -92,19 +92,19 @@ test("the chapter sections carry the expected candidate comic images", () => {
   // extension/lib/image-detector.js enforces.
   const chapters = {
     japanese: [
-      "Screenshot%202026-06-29%20122747.png",
-      "Screenshot%202026-06-29%20122754.png",
-      "Screenshot%202026-06-29%20122757.png",
-      "Screenshot%202026-06-29%20122805.png",
+      "japanese/page-1.jpg",
+      "japanese/page-2.jpg",
+      "japanese/page-3.jpg",
+      "japanese/page-4.jpg",
     ],
     chinese: [
-      "Screenshot%202026-09-26%20015218.png",
-      "Screenshot%202026-09-26%20015428.png",
-      "Screenshot%202026-09-26%20015443.png",
+      "chinese/panel-1.jpg",
+      "chinese/panel-2.jpg",
+      "chinese/panel-3.jpg",
     ],
     korean: [
-      "Screenshot%202026-09-26%20015554.png",
-      "Screenshot%202026-09-26%20015601.png",
+      "korean/no-text.jpg",
+      "korean/panel-1.jpg",
     ],
   };
   for (const [section, files] of Object.entries(chapters)) {
@@ -121,7 +121,7 @@ test("the chapter sections carry the expected candidate comic images", () => {
   }
 
   const candidateSources = new Set(
-    SOURCES.filter((src) => src.includes("/samples/")),
+    SOURCES.filter((src) => src.startsWith("comics/")),
   );
   // 9 chapter candidates + duplicate pair + responsive + narrow.
   assert.ok(
@@ -131,7 +131,7 @@ test("the chapter sections carry the expected candidate comic images", () => {
 });
 
 test("stress cases are present: duplicate, responsive, narrow, lazy, broken, tiny", () => {
-  const duplicate = SOURCES.filter((src) => src.endsWith("122805.png"));
+  const duplicate = SOURCES.filter((src) => src.endsWith("japanese/page-4.jpg"));
   assert.ok(
     duplicate.length >= 2,
     "the duplicate-source case must render the same image twice",
@@ -145,4 +145,20 @@ test("stress cases are present: duplicate, responsive, narrow, lazy, broken, tin
   const css = fs.readFileSync(path.join(SITE_DIR, "styles.css"), "utf8");
   assert.ok(css.includes(".responsive-image"));
   assert.ok(css.includes(".narrow-image"));
+});
+
+test("the page uses only pictures that may be redistributed, and credits them", () => {
+  assert.ok(!SOURCES.some((src) => src.includes("samples/")), "samples/ is local only");
+  const credits = fs.readFileSync(path.join(SITE_DIR, "comics", "CREDITS.md"), "utf8");
+  assert.ok(credits.includes("David Revoy"));
+  assert.ok(credits.includes("creativecommons.org/licenses/by/4.0"));
+  assert.ok(HTML.includes('href="comics/CREDITS.md"'));
+});
+
+test("the visitor can try pictures from their own computer", () => {
+  assert.ok(HTML.includes('id="own-pages" type="file"'));
+  assert.ok(HTML.includes('id="own-reader"'));
+  const site = fs.readFileSync(path.join(SITE_DIR, "site.js"), "utf8");
+  assert.ok(site.includes("URL.createObjectURL(file)"));
+  assert.ok(site.includes("URL.revokeObjectURL"));
 });

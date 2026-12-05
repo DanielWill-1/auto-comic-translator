@@ -196,3 +196,19 @@ def test_release_documents_exist_and_their_local_links_work(name):
     for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", document.read_text(encoding="utf-8")):
         if not target.startswith(("http:", "https:", "mailto:")):
             assert (document.parent / target).exists(), f"{name}: {target}"
+
+
+def test_the_users_own_pages_are_never_committed():
+    rules = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "/samples/*" in rules and "!/samples/README.md" in rules
+    assert (ROOT / "samples" / "README.md").is_file()
+
+
+def test_the_redistributed_comic_art_is_credited():
+    comics = ROOT / "tests" / "manual" / "comics"
+    credits = (comics / "CREDITS.md").read_text(encoding="utf-8")
+    assert "David Revoy" in credits and "CC BY 4.0" in credits
+    notices = (ROOT / "THIRD_PARTY_LICENSES.md").read_text(encoding="utf-8")
+    assert "Pepper&Carrot" in notices
+    for language in ("japanese", "korean", "chinese"):
+        assert list((comics / language).glob("*.jpg"))

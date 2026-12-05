@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (not released yet)
+## 1.0.0 (2026-12-05)
 
 First release. Read Japanese, Korean and Chinese comics in English in a Chromium browser,
 translated entirely on your own Windows computer.
@@ -10,7 +10,9 @@ translated entirely on your own Windows computer.
 - Pages translated as you scroll, drawn over the artwork or listed in a translation feed
 - Japanese, Korean, Chinese (Simplified and Traditional) to English
 - Per-site permission, chapter memory, names list, fast mode, light and dark
-- One-click setup, start and uninstall on Windows
+- Setup by typing a few commands, or with optional one-click scripts on Windows
+- A built-in test page with openly licensed sample comics, where you can also try pictures
+  from your own computer
 - No account, no cloud service, no outside connections while translating
 
 ### Known limitations
@@ -20,7 +22,7 @@ translated entirely on your own Windows computer.
 - Text areas are found for about 60% of text; clean bubbles is weak on dense Japanese pages
 - A dense page can take many seconds on a laptop processor
 - Some sites block image requests from extensions
-- Windows only; Microsoft Edge has not been tested
+- Windows only; Microsoft Edge has had only an automated check
 - Unsigned scripts and a developer-mode extension: expect warnings from Windows and Chrome
 
 ### Installing

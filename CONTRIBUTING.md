@@ -29,7 +29,7 @@ and open <http://127.0.0.1:8080/tests/manual/>.
 
 ```powershell
 .\.venv\Scripts\python.exe -m backend.cli page.png -s ja       # translate one image; -j for JSON
-.\.venv\Scripts\python.exe -m backend.devtools.eval_samples    # snapshot of all samples
+.\.venv\Scripts\python.exe -m backend.devtools.eval_samples    # snapshot of your pages in samples/
 .\.venv\Scripts\python.exe -m backend.devtools.benchmark page.png --source ja
 .\.venv\Scripts\python.exe -m backend.cache stats
 ```
@@ -55,11 +55,13 @@ comic page ──► extension (finds images, draws results)
 | `tests/backend/` | Python tests; `integration/` uses real models |
 | `tests/extension/` | Extension tests, on Node |
 | `tests/manual/` | The local test page and the browser checklist |
-| `samples/` | Sample comic images |
+| `samples/` | Your own comic pages for measurements; [never committed](samples/README.md) |
 | `docs/` | [All documents](docs/README.md) |
 
 ## Rules
 
+- **Only openly licensed art in the repository**, with its credit. Your own pages go in
+  `samples/`, which git ignores.
 - **Local only.** No cloud translation, telemetry, accounts or paid services.
 - **Translating never downloads.** Downloads happen only in setup.
 - The HTTP API (version 1) only gains optional fields; document them in `docs/API.md`.

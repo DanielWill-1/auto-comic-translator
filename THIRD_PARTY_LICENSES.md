@@ -49,7 +49,9 @@ under `.venv\Lib\site-packages`.
 
 - Fonts in the extension popup, Inter and JetBrains Mono: SIL Open Font License 1.1
   ([`extension/fonts/`](extension/fonts/README.md)).
-- The comic screenshots in `samples/` are samples for testing. They belong to their
-  respective authors and publishers and are **not** covered by this project's MIT licence.
+- The comic art in [`tests/manual/comics/`](tests/manual/comics/CREDITS.md) is from
+  **Pepper&Carrot** by David Revoy, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+  with translations by its community translators. Authors, translators and the changes made
+  are listed there. It is **not** covered by this project's MIT licence.
 - The self-test pictures in `backend/install/selftest/` are plain sentences rendered for this
   project.

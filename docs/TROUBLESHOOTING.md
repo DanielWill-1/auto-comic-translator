@@ -2,6 +2,8 @@
 
 ## Setup
 
+If you set up by hand, "run `setup.bat` again" below means running the setup commands again.
+
 | Problem | What to do |
 |---|---|
 | "Windows protected your PC" / security warning | Expected for unsigned scripts: **More info → Run anyway**, or **Run** |
@@ -26,7 +28,7 @@
 
 | Problem | What to do |
 |---|---|
-| The pill says **Offline** | Run `start-backend.bat`, then press the pill |
+| The pill says **Offline** | Start the server (`start-backend.bat` or `python -m backend.serve`), then press the pill |
 | Nothing happens on a site | Open the popup there and press **Enable on this site**. Only images of at least 300 × 300 pixels count as comic pages |
 | **Image server not allowed** | Press **Update image servers** in the popup |
 | **Image can't be read** | That site's image server refuses requests from extensions; it cannot be translated |

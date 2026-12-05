@@ -175,7 +175,8 @@ def main(argv: list[str] | None = None) -> int:
 
     pages = find_pages(args.root, args.only)
     if not pages:
-        print("No sample pages found.")
+        print(f"No pictures found in {args.root}. Put your own in samples/ (see samples/README.md),")
+        print("or use the openly licensed ones: --root tests/manual/comics")
         return 1
 
     records = run(pages, args.language)

@@ -1,16 +1,15 @@
 # Handoff
 
-Last updated: 2026-12-04. Work is **paused** here. Read this first when you come back.
+Last updated: 2026-12-05. Read this first when you come back.
 
 ## Where the project stands
 
 | Area | State |
 |---|---|
 | Server and extension (Phases 1-4) | Built. The owner reported the browser checks done (2026-12-04), not item by item |
-| Release work (Phase 5.1-5.3) | Built: version 1.0.0, setup/start/uninstall scripts, release documents |
-| Release check and publishing (Phase 5.4) | **Not done. v1.0.0 is not released** |
-| Repository layout | Reorganised on 2026-12-04 (below) |
-| Commits | Everything after `9d87ab3` ("4.7") is **uncommitted** |
+| Release 1.0.0 (Phase 5) | Checked as below, committed and tagged `v1.0.0` |
+| GitHub Release page | Look at the [releases page](https://github.com/DanielWill-1/auto-comic-translator/releases); if `v1.0.0` has none, create it as in [`CONTRIBUTING.md`](CONTRIBUTING.md#making-a-release) |
+| Left from Phase 5 | A person trying a clean Windows account or computer, and Microsoft Edge |
 
 ## Repository layout
 
@@ -23,14 +22,14 @@ extension/          the browser extension
 scripts/            PowerShell behind setup.bat, start-backend.bat, uninstall.bat
 tests/backend/      Python tests (integration/ loads real models)
 tests/extension/    extension tests (Node)
-tests/manual/       local test page and browser checklist
-samples/            sample comic pictures
+tests/manual/       local test page, its openly licensed comics, browser checklist
+samples/            your own pages; only its README is in git
 docs/               user documents; docs/development/ for roadmap, log, measurements
 ```
 
-`models/`, `data/`, `dist/` and `.venv/` are created locally and ignored by git.
+`models/`, `data/`, `dist/`, `.venv/` and the pictures in `samples/` stay on your computer.
 
-What moved:
+What moved on 2026-12-04:
 
 | Before | Now |
 |---|---|
@@ -38,7 +37,7 @@ What moved:
 | `scripts/*.py` | `backend/install/`, `backend/devtools/`, `backend/serve.py` |
 | `tests/*.py`, `tests/integration/` | `tests/backend/` (the "phase" test files have descriptive names) |
 | `dev/test-site/` | `tests/manual/` |
-| `datas/japanes/` | `samples/japanese/` (and `chinese`, `korean`) |
+| `datas/japanes/` | `samples/japanese/` (and `chinese`, `korean`); no longer in git since 2026-12-05 |
 | `INSTALL.md`, `TROUBLESHOOTING.md`, `PRIVACY.md` | `docs/` |
 | `SESSION_HANDOFF.md` | this file |
 | `docs/HANDOFF.md`, `prompt.md` | `docs/development/ENGINEERING_LOG.md`, `BRIEF.md` |
@@ -46,55 +45,50 @@ What moved:
 | `logo/logo.png` | `docs/images/logo.png` |
 | `archive/` | removed; `git checkout 9d87ab3 -- archive` brings it back |
 
-## Verification
+## Verification (2026-12-05)
 
 | Check | Result |
 |---|---|
-| Server tests | 459 passed, 15 skipped (after the reorganisation) |
-| Extension tests | 488 passed (after the reorganisation) |
-| Moved commands, script syntax | the Python commands start; the `.ps1` files parse; `uninstall.bat` removed the right files from a stand-in folder |
-| Real-model integration tests | last passed (15) before Phase 5; **not run since** |
-| Sample evaluation | no output change against Phase 4.7, run before the reorganisation |
-| `setup.bat` in a fresh copy | steps 1-4 passed; **step 5 (self-test) stopped by low memory**; run before the reorganisation |
-| `start-backend.bat` | **never run** |
-| `uninstall.bat` on a real installation | **never run** |
-| Clean computer, Microsoft Edge | **not tried** |
+| Server tests | 461 passed, 15 skipped |
+| Extension tests | 490 passed |
+| Real-model integration tests | 15 passed |
+| Sample evaluation, the owner's 26 local pages | no output change; 104 s (105 s after Phase 4.7) |
+| `setup.bat`, fresh copy, empty user profile | all five steps, 4.1 minutes; saying no to `uv` changes nothing |
+| `start-backend.bat` | ready in 21 s; says so if already running |
+| `uninstall.bat` | refuses while running; "n" keeps everything; "y" removes it |
+| README's typed commands, second fresh copy | install 3.3 minutes; Japanese, Korean and Chinese pages translated |
+| Extension in headless Microsoft Edge | a picture chosen on the test page was translated and drawn |
 
-## What to do next, in order
+Not tried: `setup.bat` installing `uv` itself (answering yes), a different computer, a
+person using Edge. The fresh copies ran on the development computer with `uv` already
+installed, and the second one reused `uv`'s package cache.
 
-1. Close games and other large programs (the models need about 3 GB free).
-2. Run the integration tests:
-   `.\.venv\Scripts\python.exe -m pytest tests/backend/integration -m integration`
-3. In a freshly extracted copy of the project run `setup.bat`, `start-backend.bat`, translate
-   one page, then `uninstall.bat`. The layout changed, so all of setup needs this run.
-4. Re-time the sample evaluation (`python -m backend.devtools.eval_samples`): the last run
-   took 345 s against 105 s after Phase 4.7, with memory short. The comparison baseline is
-   `data/eval/v1.0.0-new-paths.json` (local, not in git).
-5. Restart any server started before these changes; reload the extension.
-6. Decide about the comic screenshots in `samples/` (see "Open decisions").
-7. Commit and push, tag `v1.0.0`, and create the GitHub Release as described in
-   [`CONTRIBUTING.md`](CONTRIBUTING.md#making-a-release). The release page has to be made in
-   the browser unless the GitHub command line tool is installed.
-8. Follow only [`docs/INSTALL.md`](docs/INSTALL.md) on a clean Windows account; try Edge.
+## What to do next
 
-## Open decisions
+1. Create the GitHub Release if it is missing, and attach
+   `dist\auto-comic-translator-extension-1.0.0.zip`.
+2. On a clean Windows account or another computer, follow only
+   [`docs/INSTALL.md`](docs/INSTALL.md). Try it in Edge too.
+3. Restart any server and press **Reload** on the extension after updating your own copy.
 
-- **Sample comic screenshots** (`samples/`): they belong to their publishers, are already in
-  the repository and would be in the release download. A rights holder could ask GitHub to
-  take the repository down. Keep them, or replace them with pictures made for this project
-  (the test page, tests and measurements use them).
+## Open points
+
+- **Old screenshots in history:** the comic screenshots are no longer among the repository's
+  files, but earlier commits still contain them. Removing them for good means rewriting
+  history and force-pushing, which also means moving the `v1.0.0` tag.
+- **More languages** are listed as future scope in the README; nothing is built.
 
 ## Cautions
 
 - Restart the server after changing `backend/`; check what is listening on port 8000 before
   trusting a result.
 - Changing the server's output means bumping `CACHE_PIPELINE_VERSION`.
+- Only openly licensed art goes in the repository, with credit.
 - On Windows, write non-ASCII files with an editor, not shell redirection.
 - Documents in `docs/development/` keep the old paths where they describe past work.
 
 ## More
 
 [`docs/development/ROADMAP.md`](docs/development/ROADMAP.md) (phases and known limits) ·
-[`docs/development/BRIEF.md`](docs/development/BRIEF.md) (the Phase 5 plan, section 8) ·
 [`docs/development/ENGINEERING_LOG.md`](docs/development/ENGINEERING_LOG.md) ·
 [`docs/API.md`](docs/API.md)

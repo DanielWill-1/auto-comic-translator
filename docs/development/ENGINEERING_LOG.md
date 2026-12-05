@@ -51,6 +51,33 @@ Checkpoint: 2026-12-02
   is not the extension running in a browser: checks 61-66 are still the owner's.
 - Cost: about 3 ms per bubble region.
 
+## Phase 5 checks and release (2026-12-05)
+
+**Sample pictures.** `samples/` (comic screenshots that are not the project's to license) is
+now ignored by git except its README; the files stay on the owner's computer and remain in
+earlier commits. The test page and the real-model tests use pages from Pepper&Carrot by David
+Revoy (CC BY 4.0), resized and cut into panels, with credits in
+`tests/manual/comics/CREDITS.md`. The test page gained **Try your own pages**, a file picker
+whose pictures are translated like any other.
+
+**Checks.**
+
+- Backend 461 passed / 15 skipped, extension 490, real-model integration 15 (two expected
+  picture sizes had to follow the new pictures).
+- Sample evaluation on the owner's 26 local pages: no output change; 103.6 s, against
+  105 s after Phase 4.7. The earlier 345 s was a run short of memory.
+- Fresh copy made with `git archive` (6 MB), empty user profile: `setup.bat` finished in
+  4.1 minutes with all five steps; declining the `uv` install changed nothing; the sign-in
+  shortcut was created. `start-backend.bat` was ready in 21 s and said so when already
+  running; a first page took 14 s over HTTP. `uninstall.bat` refused while the server ran,
+  kept everything on "n", and on "y" removed the environment, models, data and shortcut.
+- Headless Microsoft Edge with the unpacked extension: a picture chosen on the test page
+  (a `blob:` address) had 11 regions drawn on it about 24 s later, with no page errors.
+- A second fresh copy ran the README's typed commands as written (see the handoff).
+
+Under redirected output, Windows PowerShell shows `uv`'s ordinary messages as
+`NativeCommandError` during setup step 2; a double-clicked window shows them as plain text.
+
 ## Repository reorganisation (2026-12-04)
 
 One Python package (`backend/`, with `install/` and `devtools/`), PowerShell only in

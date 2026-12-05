@@ -14,7 +14,11 @@ folder.
 
 ## 2. Set up (once)
 
-Double-click **`setup.bat`**.
+The `.bat` files in steps 2 and 3 are **optional**. To type the commands yourself instead, follow
+[Option A in the README](../README.md#option-a-type-the-commands-yourself), then continue at
+step 4. [What the scripts do](../README.md#what-the-bat-files-do) is listed there too.
+
+With the scripts: double-click **`setup.bat`**.
 
 It explains each step, asks before installing [`uv`](https://docs.astral.sh/uv/) if you do
 not have it, downloads Python, the packages and the models into the folder, and ends by
@@ -65,17 +69,18 @@ With the server running, open PowerShell in your folder and run:
 .\.venv\Scripts\python.exe -m http.server 8080 --bind 127.0.0.1
 ```
 
-Then open <http://127.0.0.1:8080/tests/manual/>. This one page is always enabled.
+Then open <http://127.0.0.1:8080/tests/manual/>. This one page is always enabled. It has openly
+licensed sample pages, and **Try your own pages** for pictures from your computer.
 
 ## Update
 
-Close the server window. Download and extract the new release **over the same folder**
-(your models are kept), run `setup.bat` again, then press **Reload** on the extension at
+Close the server window. Download and extract the new version **over the same folder**
+(your models are kept), run `setup.bat` again (or the setup commands), then press **Reload** on the extension at
 `chrome://extensions` and refresh your comic tabs.
 
 ## Uninstall
 
-Close the server window, double-click **`uninstall.bat`**, remove the extension at
-`chrome://extensions`, and delete the folder.
+Close the server window, double-click **`uninstall.bat`** (optional: it tidies the folder and
+the sign-in shortcut), remove the extension at `chrome://extensions`, and delete the folder.
 
 Something wrong? See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md).

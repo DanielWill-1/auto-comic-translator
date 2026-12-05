@@ -37,19 +37,127 @@ The target language is English.
 
 ## Install and run
 
-Windows 10 or 11 (64-bit), Chrome or another Chromium browser, about 4 GB of disk, and the
-internet once. No graphics card.
+Windows 10 or 11 (64-bit), Chrome or another Chromium browser, about 4 GB of free disk, and
+the internet once. No graphics card.
 
-1. Download the latest [release](https://github.com/DanielWill-1/auto-comic-translator/releases)
-   (**Source code (zip)**) and extract it.
-2. Double-click **`setup.bat`** (once).
-3. Double-click **`start-backend.bat`**.
-4. In `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose
+### 1. Get the code
+
+Download **Source code (zip)** from the
+[latest release](https://github.com/DanielWill-1/auto-comic-translator/releases/latest) and
+extract it into a folder you will keep, or:
+
+```powershell
+git clone https://github.com/DanielWill-1/auto-comic-translator.git
+```
+
+### 2. Set up and start the server
+
+There are two ways to do the same thing. **The `.bat` files are optional**: if you would
+rather not run scripts from the internet, type the commands yourself.
+
+#### Option A: type the commands yourself
+
+Install [`uv`](https://docs.astral.sh/uv/), a free tool that fetches Python and packages,
+then open a new PowerShell window:
+
+```powershell
+winget install --id=astral-sh.uv -e
+```
+
+Set up once, inside the project folder:
+
+```powershell
+cd C:\path\to\auto-comic-translator
+uv venv --python 3.13 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+.\.venv\Scripts\python.exe -m backend.install.download_models
+.\.venv\Scripts\python.exe -m backend.install.download_ocr_models --fast
+.\.venv\Scripts\python.exe -m backend.install.self_test
+```
+
+Start the server whenever you want to translate:
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.serve
+```
+
+Keep that window open; press **Ctrl+C** to stop. <http://127.0.0.1:8000/ready> shows whether
+the models were found. There is no need to "activate" the environment or change any
+PowerShell setting.
+
+#### Option B: use the scripts
+
+Double-click **`setup.bat`** once, then **`start-backend.bat`** whenever you want to
+translate. [What they do](#what-the-bat-files-do) is described below. Windows may warn you
+first because the files are not signed.
+
+### 3. Add the extension and translate
+
+1. In `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose
    the `extension` folder.
-5. Open a comic page, click the extension, press **Enable on this site**, and scroll.
+2. Open a comic page, click the extension, press **Enable on this site**, and scroll.
 
-**[`docs/INSTALL.md`](docs/INSTALL.md)** walks through each step, including the Windows warnings to
-expect, updating and uninstalling.
+**[`docs/INSTALL.md`](docs/INSTALL.md)** walks through each step, including updating and
+uninstalling.
+
+### Try it with your own pages or the samples
+
+No comic site to hand? With the server running, serve the built-in test page from the project
+folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m http.server 8080 --bind 127.0.0.1
+```
+
+Open <http://127.0.0.1:8080/tests/manual/>. Use **Try your own pages** to pick pictures from
+your computer (they are not sent to the internet), or scroll down to the sample pages from
+[Pepper&Carrot](https://www.peppercarrot.com) by David Revoy
+([CC BY 4.0](tests/manual/comics/CREDITS.md)).
+
+For more openly licensed comics, Pepper&Carrot publishes all its episodes in Japanese, Korean
+and Chinese, among many languages. Check the licence before reusing pages from anywhere else.
+
+## What the `.bat` files do
+
+Each `.bat` file is a few lines that run the PowerShell script of the same job in
+[`scripts/`](scripts), then keep the window readable. They are plain text: open them in
+Notepad before running them. They start PowerShell with `-ExecutionPolicy Bypass`, which lets
+that one run use the script and does not change your Windows settings. They do not ask for
+administrator rights.
+
+### `setup.bat` (once) → [`scripts/setup.ps1`](scripts/setup.ps1)
+
+| Step | What happens | Comes from | Ends up in |
+|---|---|---|---|
+| 1 | Looks for `uv`. If it is missing, **asks first**, then runs uv's official installer (`irm https://astral.sh/uv/install.ps1 \| iex`). Install `uv` yourself beforehand to skip this | astral.sh | your user profile |
+| 2 | Creates a private Python 3.13 environment (replacing a broken one) and installs the packages listed in [`requirements.txt`](requirements.txt) | uv's Python builds, PyPI | `.venv\`, plus uv's shared cache in your user profile |
+| 3 | Downloads the Japanese, Korean and Chinese translation models and tries each on a sentence | Hugging Face | `models\marian-*` |
+| 4 | Downloads the text recognition models, including those for Fast mode, unless PaddleX already has them on your computer | PaddleX's model host (Hugging Face by default) | `models\paddlex\` |
+| 5 | Reads and translates one sample picture per language to prove the installation works | nothing | nothing |
+| Last | **Asks** whether to start the server when you sign in; `y` puts a shortcut in your Startup folder. `setup.bat -NoStartup` skips the question | nothing | your Startup folder |
+
+It stops at the first failure and says so. Running it again skips what is already installed.
+
+### `start-backend.bat` (each time) → [`scripts/start-backend.ps1`](scripts/start-backend.ps1)
+
+1. Checks that setup has been done.
+2. If a server already answers on `127.0.0.1:8000`, says so and stops there.
+3. Otherwise runs `python -m backend.serve` in a minimised window, waits up to three minutes
+   for it to answer, and shows the end of the log if it does not.
+
+Close the minimised window to stop the server. It downloads nothing.
+
+### `uninstall.bat` → [`scripts/uninstall.ps1`](scripts/uninstall.ps1)
+
+1. Refuses to run outside the project folder, or while the server is running.
+2. Lists what it will delete and **asks**: `.venv`, the translation and text recognition
+   models in `models\`, the translation cache and logs in `data\`, and the sign-in shortcut
+   if it points to this folder.
+3. Leaves everything else, including your own files, the browser extension (remove it in the
+   browser) and `uv`.
+
+To uninstall by hand, close the server and delete the project folder.
+[`docs/SETUP_DETAILS.md`](docs/SETUP_DETAILS.md) lists what is kept outside it.
 
 ## Using it
 
@@ -76,10 +184,37 @@ expect, updating and uninstalling.
 - Speed depends on your processor: on a six-core laptop a typical page takes a few seconds,
   a dense one much longer.
 - Sites that block image requests from extensions cannot be translated.
-- Windows only. Microsoft Edge, macOS and Linux have not been tested.
+- Windows only. Microsoft Edge has had only an automated check; macOS and Linux have not
+  been tried.
 - The extension is installed with **Load unpacked** and the scripts are unsigned, so the
   browser and Windows may warn you. Store listings and signing cost money; this project
   does not.
+
+## Future scope: more languages
+
+Planned for after the first release. **None of these works yet**, and none has been tested.
+The text recognition library the project uses (PaddleOCR) lists all of them, and each has a
+public translation model to try:
+
+| Language | Translation model to evaluate (`Helsinki-NLP/…`) | Model licence |
+|---|---|---|
+| Spanish | `opus-mt-es-en` | Apache-2.0 |
+| French | `opus-mt-fr-en` | Apache-2.0 |
+| German | `opus-mt-de-en` | Apache-2.0 |
+| Italian | `opus-mt-it-en` | Apache-2.0 |
+| Portuguese | `opus-mt-ROMANCE-en` (shared by several Romance languages) | Apache-2.0 |
+| Indonesian | `opus-mt-id-en` | Apache-2.0 |
+| Vietnamese | `opus-mt-vi-en` | Apache-2.0 |
+| Thai | `opus-mt-th-en` | Apache-2.0 |
+| Russian | `opus-mt-ru-en` | CC-BY-4.0 |
+| Arabic | `opus-mt-ar-en` (also needs right-to-left reading order) | Apache-2.0 |
+
+Adding a language means: its recognition and translation models in setup (as an **optional**
+download, so the default install does not grow), the language settings in the server and the
+popup, sample pages to judge quality on, and tests. **Auto detect** will need extra work,
+because most of these share an alphabet and cannot be told apart by their characters alone.
+
+Translating *into* languages other than English could follow later.
 
 ## Documentation
 
@@ -96,5 +231,6 @@ expect, updating and uninstalling.
 ## License
 
 [MIT](LICENSE). Downloaded models and packages have their own
-[licences](THIRD_PARTY_LICENSES.md), and the sample comic screenshots in `samples/` are not
-covered by it.
+[licences](THIRD_PARTY_LICENSES.md). The comic art in
+[`tests/manual/comics/`](tests/manual/comics/CREDITS.md) is from Pepper&Carrot by David Revoy,
+under CC BY 4.0, not MIT.

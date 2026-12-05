@@ -11,6 +11,10 @@ venv/
 /data/
 /dist/
 
+# Your own comic pages stay on your computer (see samples/README.md)
+/samples/*
+!/samples/README.md
+
 # Temporary files and secrets
 *.log
 *.tmp

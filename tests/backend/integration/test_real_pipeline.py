@@ -1,4 +1,4 @@
-"""Opt-in real-model checks over available local comic samples."""
+"""Opt-in real-model checks over the openly licensed comic pictures of the test page."""
 
 from __future__ import annotations
 
@@ -9,23 +9,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
+COMICS = ROOT / "tests" / "manual" / "comics"
 SAMPLE_DIRECTORIES = {
     "ja": "japanese",
     "ko": "korean",
     "zh-Hans": "chinese",
 }
 SAMPLE_FILENAMES = {
-    "ja": ("Screenshot 2026-06-29 122805.png",),
-    "ko": (
-        "Screenshot 2026-09-26 015537.png",
-        "Screenshot 2026-09-26 015601.png",
-        "Screenshot 2026-09-26 015554.png",
-    ),
-    "zh-Hans": (
-        "Screenshot 2026-09-26 015428.png",
-        "Screenshot 2026-09-26 015435.png",
-        "Screenshot 2026-09-26 015443.png",
-    ),
+    "ja": ("page-4.jpg",),
+    "ko": ("strip-1.jpg", "panel-1.jpg", "no-text.jpg"),
+    "zh-Hans": ("panel-2.jpg", "strip-1.jpg", "panel-3.jpg"),
 }
 LANGUAGE_MODEL_KEYS = {"ja": "ja-en", "ko": "ko-en", "zh-Hans": "zh-en"}
 TRANSLATION_SANITY_INPUTS = (
@@ -34,11 +27,8 @@ TRANSLATION_SANITY_INPUTS = (
     ("zh", "你好！今天过得怎么样？"),
 )
 
-# Verified 2026-10-01 with the locally installed Korean reader: this sample is
-# a sound-effect panel with no OCR-readable text. Its single detection
-# recognises as an empty string with confidence 0.0 (the Japanese reader reads
-# it as "A" at 0.086), so a valid empty result is the correct expectation.
-TEXT_FREE_SAMPLES = frozenset({"Screenshot 2026-09-26 015554.png"})
+# A panel with artwork only: a valid empty result is the correct expectation.
+TEXT_FREE_SAMPLES = frozenset({"no-text.jpg"})
 
 
 def _terminal_safe(value: str) -> str:
@@ -46,7 +36,7 @@ def _terminal_safe(value: str) -> str:
 
 
 def _sample_for(source_language: str) -> Path:
-    directory = ROOT / "samples" / SAMPLE_DIRECTORIES[source_language]
+    directory = COMICS / SAMPLE_DIRECTORIES[source_language]
     for filename in SAMPLE_FILENAMES[source_language]:
         image_path = directory / filename
         if image_path.is_file():
@@ -143,7 +133,7 @@ def test_real_local_translation_model(source_language, source_text):
     ),
 )
 def test_real_explicit_language_pipeline(source_language, reader_key, filename):
-    image_path = ROOT / "samples" / SAMPLE_DIRECTORIES[source_language] / filename
+    image_path = COMICS / SAMPLE_DIRECTORIES[source_language] / filename
     if not image_path.is_file():
         pytest.skip(f"Selected sample {filename} is missing.")
     missing = _local_reader_models([reader_key])

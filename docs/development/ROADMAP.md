@@ -860,6 +860,17 @@ first-install faults fixed (`docs/HANDOFF.md`, "Preparing for Phase 5").
 **Decisions (2026-12-03):** no Chrome Web Store (paid); no paid code signing; no installer
 `.exe`; GitHub Releases only; `uv` for Python, with full documentation.
 
+**State on 2026-12-05 (release 1.0.0).** The comic screenshots are no longer tracked; the
+test page and real-model tests use Pepper&Carrot pages (CC BY 4.0). In fresh GitHub-like
+copies, with an empty user profile, both `setup.bat` and the README's typed commands
+installed and translated, `start-backend.bat` and `uninstall.bat` behaved as documented, and
+the extension translated a chosen picture in headless Microsoft Edge. Backend 461 passed /
+15 skipped, extension 490, integration 15. Still open from 5.4: a person following
+`INSTALL.md` on a clean Windows account or computer, and using the extension in Edge.
+
+**Candidate after 1.0 (owner, 2026-12-05):** more source languages; the list is in the
+README, "Future scope".
+
 **Later, not planned:** store listings, signed installer, tray/companion app, automatic
 updates, model manager UI, macOS/Linux scripts, broad site-compatibility matrix.
 

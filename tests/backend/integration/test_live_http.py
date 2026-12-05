@@ -12,11 +12,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-SAMPLE = ROOT / "samples" / "japanese" / "Screenshot 2026-06-29 122805.png"
+COMICS = ROOT / "tests" / "manual" / "comics"
+SAMPLE = COMICS / "japanese" / "page-4.jpg"
 EXTENSION_ORIGIN = "chrome-extension://" + ("a" * 32)
-CHINESE_SAMPLE = (
-    ROOT / "samples" / "chinese" / "Screenshot 2026-09-26 015428.png"
-)
+CHINESE_SAMPLE = COMICS / "chinese" / "panel-2.jpg"
 
 
 def _terminal_safe(value: str) -> str:
@@ -111,7 +110,7 @@ def test_live_http_japanese_miss_hit_cors_and_safe_errors(
             def translate(request_id):
                 return client.post(
                     "/translate",
-                    files={"image": ("panel.png", image_bytes, "image/png")},
+                    files={"image": ("panel.jpg", image_bytes, "image/jpeg")},
                     data={"source_language": "ja", "target_language": "en"},
                     headers={"X-Request-ID": request_id},
                 )
@@ -124,7 +123,7 @@ def test_live_http_japanese_miss_hit_cors_and_safe_errors(
             first, cached = miss.json(), hit.json()
             assert first["api_version"] == cached["api_version"] == "1"
             assert first["image"] == cached["image"] == {
-                "width": 436, "height": 654
+                "width": 900, "height": 1245
             }
             assert first["cache"]["hit"] is False
             assert cached["cache"]["hit"] is True
@@ -181,12 +180,12 @@ def test_live_http_japanese_miss_hit_cors_and_safe_errors(
             )
             unsupported_source = client.post(
                 "/translate",
-                files={"image": ("panel.png", image_bytes, "image/png")},
+                files={"image": ("panel.jpg", image_bytes, "image/jpeg")},
                 data={"source_language": "fr", "target_language": "en"},
             )
             unsupported_target = client.post(
                 "/translate",
-                files={"image": ("panel.png", image_bytes, "image/png")},
+                files={"image": ("panel.jpg", image_bytes, "image/jpeg")},
                 data={"source_language": "ja", "target_language": "fr"},
             )
             empty = client.post(
@@ -296,7 +295,7 @@ def test_live_http_chinese_cache_miss_hit(monkeypatch, tmp_path):
                         "image": (
                             CHINESE_SAMPLE.name,
                             image_bytes,
-                            "image/png",
+                            "image/jpeg",
                         )
                     },
                     data={
@@ -317,7 +316,7 @@ def test_live_http_chinese_cache_miss_hit(monkeypatch, tmp_path):
                 "zh-Hans"
             )
             assert first["image"] == cached["image"] == {
-                "width": 773, "height": 356
+                "width": 900, "height": 350
             }
             assert first["cache"]["hit"] is False
             assert cached["cache"]["hit"] is True
