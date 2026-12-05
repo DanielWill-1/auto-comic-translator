@@ -216,6 +216,12 @@ because most of these share an alphabet and cannot be told apart by their charac
 
 Translating *into* languages other than English could follow later.
 
+## Future scope: Docker
+
+Planned for version 1.1: Docker as a **third, optional** way to run the server, next to the
+typed commands and the `.bat` files. **It is not available yet.** The plan is in the
+[roadmap](docs/development/ROADMAP.md#phase-6--11-docker-as-an-extra-option--).
+
 ## Documentation
 
 | File | Contents |

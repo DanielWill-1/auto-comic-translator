@@ -888,6 +888,50 @@ extension, opens a comic page and gets translations, with clear errors when some
 missing, and can uninstall it cleanly, without reading code or typing commands beyond what
 `INSTALL.md` shows.
 
+## Phase 6 — 1.1: Docker as an extra option [ ]
+
+**Planned 2026-12-05 on the owner's request; nothing is built.** A user chooses one of three
+equal ways to run the server: the `.bat` files, the typed commands, or Docker. The first two
+stay as they are. The detailed brief, with draft files and checks, is
+[`prompt.md`](../../prompt.md). The extension is installed with **Load unpacked** in all three.
+
+**Intended use** (not working yet):
+
+```powershell
+docker compose run --rm setup     # once: download the models, run the self-test
+docker compose up -d              # start the server
+docker compose down               # stop it
+docker compose --profile setup --profile testpage down --volumes --rmi all   # uninstall
+```
+
+**Proposed decisions** (change before 6.1 if wanted):
+
+- The image is **built on the user's computer** from the source. No published image yet.
+- `x86_64` only; Linux containers (Docker Desktop on Windows). A Linux host and macOS are
+  not claimed until someone has tried them.
+- Models and data live in named volumes, not in the image. Only the setup service downloads.
+- `ACT_HOST=0.0.0.0` inside the container; the port is published as `127.0.0.1:8000` only.
+- The Python package versions stay those of `requirements.txt`.
+
+**Milestones:**
+
+- **6.1 Image:** `Dockerfile` (Python 3.13 slim and the system libraries OpenCV and Paddle
+  need), `.dockerignore`, PyTorch from its CPU-only package index.
+- **6.2 Compose:** `compose.yaml` with the server and a one-time `setup` service, the two
+  volumes, a health check, and an optional service for the test page.
+- **6.3 Verification:** server tests and real-model tests inside the container; sample output
+  compared with Windows and differences recorded; time and memory measured; the extension in
+  a browser against the container; the port unreachable from another machine; no downloads
+  while translating; uninstall leaves nothing behind.
+- **6.4 Documents:** README "Option C", `INSTALL.md`, `SETUP_DETAILS.md`,
+  `TROUBLESHOOTING.md`, `PRIVACY.md` (what setup contacts), `THIRD_PARTY_LICENSES.md`.
+- **6.5 Release 1.1.0:** version, changelog, tag.
+
+**Risks:** the app has never run on Linux; PaddlePaddle 3.2.2 publishes a Linux package for
+Python 3.13, but speed, memory and output with oneDNN are unmeasured. PyTorch installed from
+the ordinary index would add several GB of graphics card libraries. Docker Desktop is a
+heavier requirement than `uv`, so it must not become the default.
+
 ## Phase transition rules
 
 ### Phase 3 → Phase 4

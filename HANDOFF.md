@@ -2,13 +2,16 @@
 
 Last updated: 2026-12-05. Read this first when you come back.
 
+**Next task:** Docker as an extra way to run the server. The full brief is
+[`prompt.md`](prompt.md).
+
 ## Where the project stands
 
 | Area | State |
 |---|---|
 | Server and extension (Phases 1-4) | Built. The owner reported the browser checks done (2026-12-04), not item by item |
 | Release 1.0.0 (Phase 5) | Checked as below, committed and tagged `v1.0.0` |
-| GitHub Release page | Look at the [releases page](https://github.com/DanielWill-1/auto-comic-translator/releases); if `v1.0.0` has none, create it as in [`CONTRIBUTING.md`](CONTRIBUTING.md#making-a-release) |
+| GitHub Release page | [`v1.0.0` is published](https://github.com/DanielWill-1/auto-comic-translator/releases/tag/v1.0.0); the extension zip was not attached |
 | Left from Phase 5 | A person trying a clean Windows account or computer, and Microsoft Edge |
 
 ## Repository layout
@@ -65,11 +68,13 @@ installed, and the second one reused `uv`'s package cache.
 
 ## What to do next
 
-1. Create the GitHub Release if it is missing, and attach
+1. Edit the `v1.0.0` release on GitHub and attach
    `dist\auto-comic-translator-extension-1.0.0.zip`.
 2. On a clean Windows account or another computer, follow only
    [`docs/INSTALL.md`](docs/INSTALL.md). Try it in Edge too.
 3. Restart any server and press **Reload** on the extension after updating your own copy.
+4. Version 1.1: Docker as an extra option. Follow [`prompt.md`](prompt.md); nothing is
+   built yet.
 
 ## Open points
 
